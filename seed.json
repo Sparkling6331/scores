@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "updatedAt": "2026-01-01T10:00:00.000Z",
+  "players": [
+    {
+      "id": "demo-a",
+      "name": "Joueur démo A"
+    },
+    {
+      "id": "demo-b",
+      "name": "Joueur démo B"
+    }
+  ],
+  "games": [
+    {
+      "id": "demo-game",
+      "name": "Jeu de démonstration",
+      "scoreDir": "high",
+      "end": {
+        "type": "rounds",
+        "value": 2
+      }
+    }
+  ],
+  "matches": [
+    {
+      "id": "demo-match",
+      "gameId": "demo-game",
+      "playerIds": [
+        "demo-a",
+        "demo-b"
+      ],
+      "startedAt": "2026-01-01T09:30:00.000Z",
+      "endedAt": "2026-01-01T10:00:00.000Z",
+      "status": "finished",
+      "rounds": [
+        {
+          "n": 1,
+          "scores": {
+            "demo-a": 12,
+            "demo-b": 7
+          },
+          "at": "2026-01-01T09:45:00.000Z",
+          "by": "démo"
+        },
+        {
+          "n": 2,
+          "scores": {
+            "demo-a": 8,
+            "demo-b": 9
+          },
+          "at": "2026-01-01T10:00:00.000Z",
+          "by": "démo"
+        }
+      ],
+      "winnerIds": [
+        "demo-a"
+      ]
+    }
+  ],
+  "trash": {},
+  "locks": {}
+}
