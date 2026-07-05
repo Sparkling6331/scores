@@ -749,13 +749,26 @@ function renderMatch(screen) {
     return game.scoreDir === 'low' ? Math.min(...vals) : Math.max(...vals);
   })();
   const totalsEl = v.querySelector('#m-totals');
-  for (const pid of m.playerIds) {
+  // Classement : meilleur score en premier selon le sens du jeu (bas ou haut gagne).
+  // Avant le premier tour, tous à 0 → sort stable conserve l'ordre d'origine.
+  const rankedPids = [...m.playerIds].sort((a, b) => {
+    const ta = totals[a] ?? 0, tb = totals[b] ?? 0;
+    return game.scoreDir === 'low' ? ta - tb : tb - ta;
+  });
+  let prevScore = null, prevRank = 0;
+  rankedPids.forEach((pid, i) => {
     const t = totals[pid] ?? 0;
+    // Ex æquo : même rang que le précédent
+    const rank = (t === prevScore) ? prevRank : i + 1;
+    prevScore = t; prevRank = rank;
     const isLead = totals[pid] != null && totals[pid] === leader && m.rounds.length > 0;
     const d = el('div', { class: 'pl' },
       el('div', { class: 'nm' }, (isLead ? '👑 ' : '') + (players[pid]?.name || '?')),
       el('div', { class: 'tot' }, String(t))
     );
+    if (m.rounds.length > 0) {
+      d.appendChild(el('span', { class: 'rank' }, rank === 1 ? '1ᵉʳ' : rank + 'ᵉ'));
+    }
     if (isLead) d.classList.add('lead');
     if (rule.type === 'threshold' && t >= rule.value) d.classList.add('threshold-reached');
     if (rule.type === 'threshold' && rule.value > 0) {
@@ -775,7 +788,7 @@ function renderMatch(screen) {
       });
     }
     totalsEl.appendChild(d);
-  }
+  });
 
   // Rounds table
   const re = v.querySelector('#m-rounds');
