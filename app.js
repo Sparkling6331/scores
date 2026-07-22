@@ -494,6 +494,13 @@ function matchCard(m, games, players, opts = {}) {
     ? el('span', { class: 'meta' }, fmtDate(m.endedAt || m.startedAt))
     : el('span', { class: 'meta live' }, el('span', { class: 'live-dot' }), 'En cours');
   const right = el('div', { style: 'display:flex; align-items:center; gap:8px;' }, metaSpan);
+  if (m.status === 'finished') {
+    right.appendChild(el('button', {
+      style: 'padding:4px 8px; min-height:32px;',
+      title: 'Rejouer (même jeu, mêmes joueurs)',
+      onclick: (e) => { e.stopPropagation(); duplicateMatch(m); },
+    }, '🔁'));
+  }
   if (opts.deletable !== false) {
     right.appendChild(el('button', {
       class: 'danger',
@@ -620,6 +627,14 @@ function clearLockRefresh() {
   lockRefreshTimer = null;
   if (lockCountdownTimer) clearInterval(lockCountdownTimer);
   lockCountdownTimer = null;
+}
+
+// Rejouer : ouvre "Nouvelle partie" pré-remplie avec le jeu et les joueurs
+// de la partie donnée (modifiables avant de démarrer). Aucun score repris.
+function duplicateMatch(m) {
+  haptic('light');
+  state.newMatch = { gameId: m.gameId, playerIds: [...m.playerIds] };
+  goto('newMatch');
 }
 
 function deleteMatch(matchId) {
@@ -832,8 +847,11 @@ function renderMatch(screen) {
     const names = wins.map(p => players[p]?.name).join(' & ');
     wb.appendChild(el('h2', {}, '🏆 ' + (names || '?')));
     wb.appendChild(el('div', {}, wins.length > 1 ? 'Égalité' : 'gagne la partie'));
-    wb.appendChild(el('button', {
-      style: 'margin-top:12px;',
+    const bannerActions = el('div', { style: 'display:flex; gap:8px; justify-content:center; margin-top:12px; flex-wrap:wrap;' });
+    bannerActions.appendChild(el('button', {
+      onclick: () => duplicateMatch(m),
+    }, '🔁 Rejouer'));
+    bannerActions.appendChild(el('button', {
       onclick: () => {
         if (!confirm('Rouvrir cette partie pour continuer à jouer ?')) return;
         m.status = 'ongoing';
@@ -845,6 +863,7 @@ function renderMatch(screen) {
         render();
       }
     }, 'Rouvrir la partie'));
+    wb.appendChild(bannerActions);
     v.querySelector('#m-end-manual').hidden = true;
     v.querySelector('#m-entry').innerHTML = '';
     if (!_celebratedMatches.has(m.id)) {
