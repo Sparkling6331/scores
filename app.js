@@ -1,12 +1,12 @@
 // app.js — main controller for Scores Famille
-const assetVersion = new URL(import.meta.url).searchParams.get('v') || '1.1.8';
+const assetVersion = new URL(import.meta.url).searchParams.get('v') || '1.1.9';
 const [drive, stats] = await Promise.all([
   import('./drive.js?v=' + encodeURIComponent(assetVersion)),
   import('./stats.js?v=' + encodeURIComponent(assetVersion))
 ]);
 
 // Application release number (independent of the database revision).
-const APP_VERSION = '1.1.8';
+const APP_VERSION = '1.1.9';
 const versionLabel = document.createElement('small');
 versionLabel.textContent = 'v' + APP_VERSION;
 versionLabel.title = 'Version de l’application';
@@ -96,6 +96,17 @@ function restoreMatch(id) {
   state.db.matches = state.db.matches.filter(m => m.id !== id);
   state.db.matches.push(match);
   state.db.trash[id] = { status: 'restored', at: new Date().toISOString() };
+  scheduleSave();
+  render();
+}
+
+function purgeMatch(id) {
+  const record = state.db.trash?.[id];
+  if (!record || record.status !== 'deleted' || !record.match) return;
+  if (!confirm('Supprimer définitivement cette partie de la corbeille ? Tu ne pourras plus la restaurer dans Scores.')) return;
+  state.db.trash[id] = { status: 'purged', at: new Date().toISOString() };
+  state.db.matches = state.db.matches.filter(m => m.id !== id);
+  if (state.db.locks?.[id]) delete state.db.locks[id];
   scheduleSave();
   render();
 }
@@ -264,7 +275,12 @@ function mergeDbs(local, remote) {
   const trash = { ...(remote.trash || {}) };
   for (const [id, record] of Object.entries(local.trash || {})) {
     const other = trash[id];
-    if (!other || record.at > other.at || (record.at === other.at && record.status === 'purged')) trash[id] = record;
+    // A final purge wins even over a restore from a device with a later clock.
+    const purged = record.status === 'purged';
+    const otherPurged = other?.status === 'purged';
+    if (!other || (purged && !otherPurged) || (purged === otherPurged && record.at > other.at)) {
+      trash[id] = record;
+    }
   }
   const merged = {
     version: Math.max(local.version || 0, remote.version || 0) + 1,
@@ -1659,7 +1675,8 @@ function renderTrash(host, games, players) {
       el('progress', { max:30, value:days, style:'width:100%;accent-color:var(--accent);' })));
     card.appendChild(el('div', { class: 'form-actions' }, el('button', { class: 'primary', onclick: () => {
       if (confirm('Restaurer cette partie ?')) restoreMatch(m.id);
-    } }, 'Restaurer')));
+    } }, 'Restaurer'),
+    el('button', { class: 'danger', onclick: () => purgeMatch(m.id) }, 'Supprimer définitivement')));
     host.appendChild(card);
   }
 }
