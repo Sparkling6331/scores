@@ -20,8 +20,9 @@ const state = {
   configuredClientId: localStorage.getItem('scores.clientId') || '',
   myName: localStorage.getItem('scores.myName') || '',
 };
-const LOCK_TTL_MS = 30000;
-const LOCK_REFRESH_MS = 10000;
+const LOCK_TTL_MS = 120000;
+const LOCK_REFRESH_MS = 30000;
+let lastLockActivity = 0;
 
 // Empty DB skeleton
 function emptyDb() {
@@ -718,7 +719,7 @@ function isFinished(m, game) {
 }
 
 function renderMatch(screen) {
-  drive.setPollInterval(2500); // faster sync during play
+  drive.setPollInterval(5000); // check remote changes every 5 seconds during play
   const m = state.db.matches.find(x => x.id === state.currentMatchId);
   if (!m) { goto('home'); return; }
   const game = state.db.games.find(g => g.id === m.gameId);
@@ -924,7 +925,7 @@ function renderEntry(host, m, game, n, players, prefill = null) {
       const preVal = prefill?.[pid] != null ? String(prefill[pid]) : '';
       const inp = el('input', { type: 'number', inputmode: 'decimal', step: '1', placeholder: '0', 'data-pid': pid, value: preVal });
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') host.querySelector('#submit-round').click(); });
-      inp.addEventListener('input', () => { inp.classList.remove('warn-empty'); warnEl.style.display = 'none'; });
+      inp.addEventListener('input', () => { lastLockActivity = Date.now(); inp.classList.remove('warn-empty'); warnEl.style.display = 'none'; });
       const toggle = el('button', { class: 'sign-toggle', type: 'button', title: 'Inverser le signe', onclick: () => {
         const v = parseFloat(inp.value);
         if (!isNaN(v)) { inp.value = String(-v); inp.dispatchEvent(new Event('input')); }
@@ -954,6 +955,12 @@ function renderEntry(host, m, game, n, players, prefill = null) {
 }
 
 function submitRound(matchId, n, host) {
+  const lock = state.db.locks?.[matchId]?.[n];
+  if (!lock || lock.deviceId !== DEVICE_ID || new Date(lock.expiresAt).getTime() <= Date.now()) {
+    alert('Le verrou de saisie a expiré. Reprends la saisie du tour.');
+    render();
+    return;
+  }
   const inputs = host.querySelectorAll('input[data-pid]');
   const scores = {};
   const blanks = [];
@@ -997,6 +1004,9 @@ function submitRound(matchId, n, host) {
 }
 
 function claimLock(matchId, n) {
+  const existing = state.db.locks?.[matchId]?.[n];
+  if (existing && existing.deviceId !== DEVICE_ID && new Date(existing.expiresAt).getTime() > Date.now()) { render(); return; }
+  lastLockActivity = Date.now();
   haptic('light');
   state.db.locks = state.db.locks || {};
   state.db.locks[matchId] = state.db.locks[matchId] || {};
@@ -1010,8 +1020,9 @@ function claimLock(matchId, n) {
   clearLockRefresh();
   lockRefreshTimer = setInterval(() => {
     const lk = state.db.locks?.[matchId]?.[n];
-    if (!lk || lk.deviceId !== DEVICE_ID) { clearLockRefresh(); return; }
-    lk.expiresAt = new Date(Date.now() + LOCK_TTL_MS).toISOString();
+    if (!lk || lk.deviceId !== DEVICE_ID || new Date(lk.expiresAt).getTime() <= Date.now()) { clearLockRefresh(); render(); return; }
+    if (document.hidden || state.currentScreen !== 'match' || state.currentMatchId !== matchId || Date.now() - lastLockActivity >= LOCK_TTL_MS) return;
+    lk.expiresAt = new Date(lastLockActivity + LOCK_TTL_MS).toISOString();
     scheduleSave();
   }, LOCK_REFRESH_MS);
   render();
@@ -1019,7 +1030,7 @@ function claimLock(matchId, n) {
 
 function releaseLock(matchId, n) {
   clearLockRefresh();
-  if (state.db.locks?.[matchId]?.[n]) {
+  if (state.db.locks?.[matchId]?.[n]?.deviceId === DEVICE_ID) {
     delete state.db.locks[matchId][n];
     if (!Object.keys(state.db.locks[matchId]).length) delete state.db.locks[matchId];
     scheduleSave();
