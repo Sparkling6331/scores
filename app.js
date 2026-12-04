@@ -3,7 +3,7 @@ import * as drive from './drive.js';
 import * as stats from './stats.js';
 
 // Application release number (independent of the database revision).
-const APP_VERSION = '1.1.3';
+const APP_VERSION = '1.1.4';
 const versionLabel = document.createElement('small');
 versionLabel.textContent = 'v' + APP_VERSION;
 versionLabel.title = 'Version de l’application';
@@ -25,6 +25,10 @@ const state = {
   currentMatchId: null,
   newMatch: { gameId: null, playerIds: [] },
   saveQueued: false,
+  pendingSave: false,
+  pendingGeneration: 0,
+  retryTimer: null,
+  storageFailed: false,
   saving: false,
   configuredClientId: localStorage.getItem('scores.clientId') || '',
   myName: localStorage.getItem('scores.myName') || '',
@@ -70,7 +74,11 @@ function normalizeTrash(db) {
 function adoptDb(db, revisionId) {
   state.db = db;
   state.revisionId = revisionId;
-  if (normalizeTrash(db)) scheduleSave();
+  const pending = readPending();
+  if (pending) {
+    state.db = mergeDbs(pending.db, db);
+    scheduleSave();
+  } else if (normalizeTrash(db)) scheduleSave();
 }
 function trashEntries() {
   return Object.values(state.db.trash || {}).filter(r => r.status === 'deleted' && r.match && Date.now() - Date.parse(r.at) < TRASH_TTL_MS);
@@ -116,6 +124,10 @@ let lastSyncTime = null;
 let syncbarFadeTimer = null;
 function syncbar(state_, msg) {
   const b = $('#syncbar');
+  if (state.pendingSave && state_ !== 'warn') {
+    state_ = state.storageFailed ? 'error' : 'warn';
+    msg = state.storageFailed ? 'Sauvegarde locale impossible : ne ferme pas l’application.' : 'Données sauvegardées localement · synchronisation en attente';
+  }
   b.className = state_ || '';
   if (state_ === 'ok') {
     lastSyncTime = new Date();
@@ -126,7 +138,7 @@ function syncbar(state_, msg) {
       if (b.className === 'ok') { b.className = ''; b.textContent = 'Dernière sync : ' + hhmm; }
     }, 5000);
   } else if (state_ === 'error') {
-    b.textContent = '⚠️ Problème de synchronisation — vérifie ta connexion internet.';
+    b.textContent = msg || 'Problème de synchronisation : vérifie ta connexion internet.';
   } else {
     b.textContent = msg || '';
   }
@@ -262,13 +274,53 @@ function mergeDbs(local, remote) {
 
 // ---------- Save (debounced + conflict-resolving) ----------
 let saveTimer = null;
+function pendingKey() {
+  const id = drive.cachedFileId(), email = drive.getUser().email;
+  return id && email ? 'scores.pending.' + id + '.' + email : null;
+}
+function readPending() {
+  try { const key = pendingKey(); return key ? JSON.parse(localStorage.getItem(key) || 'null') : null; }
+  catch (_) { return null; }
+}
+function persistPending() {
+  state.pendingSave = true;
+  try {
+    const key = pendingKey();
+    if (!key) throw new Error('Identité ou fichier indisponible');
+    localStorage.setItem(key, JSON.stringify({ db: state.db }));
+    state.storageFailed = false;
+  } catch (_) { state.storageFailed = true; }
+}
+function clearPending() {
+  try { const key = pendingKey(); if (key) localStorage.removeItem(key); }
+  catch (_) { /* retain copy if removal fails */ }
+  state.pendingSave = false;
+  state.storageFailed = false;
+}
 function scheduleSave() {
+  state.pendingGeneration++;
+  persistPending();
+  syncbar('warn', state.storageFailed ? 'Sauvegarde locale impossible : ne ferme pas l’application.' : 'Synchronisation en attente');
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => { saveTimer = null; doSave(); }, 800);
 }
+function retryPending() {
+  if (!state.db || !state.pendingSave || state.saving || saveTimer || !navigator.onLine) return;
+  doSave();
+}
+window.addEventListener('online', retryPending);
+window.addEventListener('offline', () => {
+  if (state.db) syncbar('warn', state.storageFailed ? 'Sauvegarde locale impossible' : 'Hors connexion · synchronisation en attente');
+});
+window.addEventListener('beforeunload', e => {
+  if (state.pendingSave && state.storageFailed) { e.preventDefault(); e.returnValue = ''; }
+});
+
 async function doSave() {
   if (state.saving) { state.saveQueued = true; return; }
+  if (!navigator.onLine) { syncbar('error', ''); return; }
   state.saving = true;
+  const generation = state.pendingGeneration;
   // AbortController : ac.abort() annule réellement le fetch en cours (contrairement à l'ancien
   // pattern où on resetait juste state.saving pendant qu'un fetch pouvait encore tourner).
   // Évite la race condition de deux doSave() simultanés après un safety timeout.
@@ -283,13 +335,16 @@ async function doSave() {
     state.db.version = (state.db.version || 0) + 1;
     try {
       state.revisionId = await drive.saveDb(state.db, state.revisionId, ac.signal);
+      if (generation === state.pendingGeneration) clearPending();
       syncbar('ok', 'Synchronisé');
     } catch (e) {
       if (e.code === 'CONFLICT') {
         const { db: remote, revisionId } = await drive.loadDb(ac.signal);
         state.db = mergeDbs(state.db, remote);
+        persistPending();
         state.revisionId = revisionId;
         state.revisionId = await drive.saveDb(state.db, state.revisionId, ac.signal);
+        if (generation === state.pendingGeneration) clearPending();
         syncbar('ok', 'Synchronisé (fusion)');
         render();
       } else throw e;
@@ -301,6 +356,8 @@ async function doSave() {
     clearTimeout(safetyTimer);
     state.saving = false;
     if (state.saveQueued) { state.saveQueued = false; scheduleSave(); }
+    if (state.retryTimer) clearTimeout(state.retryTimer);
+    if (state.pendingSave) state.retryTimer = setTimeout(retryPending, 15000);
   }
 }
 
@@ -314,7 +371,7 @@ async function init() {
   }
   await drive.init({
     clientId: state.configuredClientId,
-    onDbChange: (db) => { if (state.saving || saveTimer) { state.db = mergeDbs(state.db, db); state.revisionId = drive.getCachedRevision(); scheduleSave(); } else { adoptDb(db, drive.getCachedRevision()); } render(); },
+    onDbChange: (db) => { if (state.pendingSave || state.saving || saveTimer) { state.db = mergeDbs(state.db, db); state.revisionId = drive.getCachedRevision(); scheduleSave(); } else { adoptDb(db, drive.getCachedRevision()); } render(); },
     onSyncStatus: (s, m) => syncbar(s, m),
   });
   if (drive.cachedFileId()) {
@@ -550,13 +607,13 @@ function renderHome(screen) {
 function matchCard(m, games, players, opts = {}) {
   const g = games[m.gameId];
   const totals = stats.totalsOfMatch(m);
-  const winners = m.status === 'finished' ? stats.winnersOfMatch(m, g) : [];
-  const c = el('div', { class: 'match-card', onclick: () => goto('match', { matchId: m.id }) });
+  const winners = m.status === 'finished' && g ? stats.winnersOfMatch(m, g) : [];
+  const c = el('div', { class: 'match-card', ...(opts.readOnly ? {} : { onclick: () => goto('match', { matchId: m.id }) }) });
   const metaSpan = m.status === 'finished'
     ? el('span', { class: 'meta' }, fmtDate(m.endedAt || m.startedAt))
     : el('span', { class: 'meta live' }, el('span', { class: 'live-dot' }), 'En cours');
   const right = el('div', { style: 'display:flex; align-items:center; gap:8px;' }, metaSpan);
-  if (m.status === 'finished') {
+  if (m.status === 'finished' && !opts.readOnly) {
     right.appendChild(el('button', {
       style: 'padding:4px 8px; min-height:32px;',
       title: 'Rejouer (même jeu, mêmes joueurs)',
@@ -1585,15 +1642,23 @@ function renderTrash(host, games, players) {
   for (const r of entries) {
     const m = r.match;
     const days = Math.max(1, Math.ceil((Date.parse(r.at) + TRASH_TTL_MS - Date.now()) / 86400000));
-    host.appendChild(el('div', { class: 'card' },
-      el('h3', {}, (games[m.gameId]?.name || 'Partie') + ' du ' + fmtDate(m.endedAt || m.startedAt)),
-      el('p', {}, m.playerIds.map(id => players[id]?.name || '?').join(', ')),
-      el('p', {}, (m.status === 'finished' ? 'Terminée' : 'En cours') + ' · ' + m.rounds.length + ' tour(s)'),
-      trashMatchDetails(m, players),
-      el('small', {}, 'Supprimée le ' + fmtDate(r.at) + ' · ' + days + ' jour(s) restant(s)'),
-      el('div', { class: 'form-actions' }, el('button', { class: 'primary', onclick: () => {
-        if (confirm('Restaurer cette partie ?')) restoreMatch(m.id);
-      } }, 'Restaurer'))));
+    const card = matchCard(m, games, players, { readOnly: true, deletable: false });
+    card.style.cursor = 'default';
+    card.style.marginBottom = '12px';
+    card.style.borderLeft = '4px solid var(--accent)';
+    card.appendChild(el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;' },
+      el('strong', { style: 'color:var(--accent);' }, m.rounds.length + ' tour(s)'),
+      el('small', {}, 'Partie du ' + fmtDate(m.endedAt || m.startedAt)),
+      el('small', {}, m.status === 'finished' ? 'Terminée' : 'En cours')));
+    card.appendChild(trashMatchDetails(m, players));
+    card.appendChild(el('div', { style: 'background:var(--card-2);padding:10px;border-radius:8px;' },
+      el('strong', { style: 'color:var(--warn);' }, days + ' jour(s) avant la purge'),
+      el('div', {}, el('small', {}, 'Supprimée le ' + fmtDate(r.at))),
+      el('progress', { max:30, value:days, style:'width:100%;accent-color:var(--accent);' })));
+    card.appendChild(el('div', { class: 'form-actions' }, el('button', { class: 'primary', onclick: () => {
+      if (confirm('Restaurer cette partie ?')) restoreMatch(m.id);
+    } }, 'Restaurer')));
+    host.appendChild(card);
   }
 }
 
@@ -1783,14 +1848,14 @@ function showReleaseUpdate(version) {
         alert('Reviens à la liste des parties avant de mettre à jour.');
         return;
       }
-      if (state.saving || saveTimer || state.saveQueued || document.querySelector('#syncbar')?.classList.contains('error')) {
+      if (state.pendingSave || state.saving || saveTimer || state.saveQueued || document.querySelector('#syncbar')?.classList.contains('error')) {
         alert('Attends que la synchronisation soit terminée avant de mettre à jour.');
         return;
       }
       button.disabled = true;
       button.textContent = 'Mise à jour…';
       try { await serviceWorkerRegistration?.update(); } catch (_) {}
-      if (state.saving || saveTimer || state.saveQueued || state.currentScreen === 'match' || state.currentScreen === 'newMatch' || document.querySelector('#syncbar')?.classList.contains('error')) {
+      if (state.pendingSave || state.saving || saveTimer || state.saveQueued || state.currentScreen === 'match' || state.currentScreen === 'newMatch' || document.querySelector('#syncbar')?.classList.contains('error')) {
         button.disabled = false; button.textContent = 'Mettre à jour'; return;
       }
       const url = new URL(location.href);
