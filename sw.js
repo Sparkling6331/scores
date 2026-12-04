@@ -1,4 +1,4 @@
-const CACHE = 'scores-v3';
+const CACHE = 'scores-v4';
 const STATIC = [
   './icon-192.png',
   './icon-512.png',
@@ -14,13 +14,19 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))
+      Promise.all(keys.filter(k => k.startsWith('scores-') && k !== CACHE).map(k => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
 });
 
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  // Version probes must never be served from the offline cache.
+  if (url.searchParams.has('_scores_version_check')) {
+    e.respondWith(fetch(e.request, { cache: 'no-store' }));
+    return;
+  }
 
   // Laisser passer les requêtes Google Drive/Auth sans interception
   if (
@@ -33,7 +39,7 @@ self.addEventListener('fetch', e => {
   const isAppFile = /\.(html|js|css|json)$/.test(url.pathname) || url.pathname.endsWith('/');
   if (isAppFile) {
     e.respondWith(
-      fetch(e.request)
+      fetch(e.request, { cache: 'reload' })
         .then(res => {
           if (res.ok) {
             const clone = res.clone();
