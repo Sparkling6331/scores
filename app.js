@@ -1,9 +1,12 @@
 // app.js — main controller for Scores Famille
-import * as drive from './drive.js';
-import * as stats from './stats.js';
+const assetVersion = new URL(import.meta.url).searchParams.get('v') || '1.1.6';
+const [drive, stats] = await Promise.all([
+  import('./drive.js?v=' + encodeURIComponent(assetVersion)),
+  import('./stats.js?v=' + encodeURIComponent(assetVersion))
+]);
 
 // Application release number (independent of the database revision).
-const APP_VERSION = '1.1.5';
+const APP_VERSION = '1.1.6';
 const versionLabel = document.createElement('small');
 versionLabel.textContent = 'v' + APP_VERSION;
 versionLabel.title = 'Version de l’application';
@@ -1857,7 +1860,16 @@ function showReleaseUpdate(version) {
       if (state.pendingSave || state.saving || saveTimer || state.saveQueued || state.currentScreen === 'match' || state.currentScreen === 'newMatch' || document.querySelector('#syncbar')?.classList.contains('error')) {
         button.disabled = false; button.textContent = 'Mettre à jour'; return;
       }
-      const url = new URL(location.href);
+      try {
+        if ('caches' in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.filter(k => k.startsWith('scores-')).map(k => caches.delete(k)));
+        }
+      } catch (error) { console.warn('Cache applicatif', error); }
+      if (state.pendingSave || state.saving || saveTimer || state.saveQueued || state.currentScreen === 'match' || state.currentScreen === 'newMatch') {
+        button.disabled = false; button.textContent = 'Mettre à jour'; return;
+      }
+      const url = new URL('./index.html', location.href);
       url.searchParams.set('_scores_release', version + '-' + Date.now());
       location.replace(url.href);
     }
