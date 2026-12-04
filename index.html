@@ -184,6 +184,14 @@
 
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="https://apis.google.com/js/api.js" async defer></script>
-<script type="module" src="app.js"></script>
+<script type="module">
+  const release = new URL(location.href).searchParams.get('_scores_release') || '1.1.6';
+  const stylesheet = document.querySelector('link[rel="stylesheet"][href="style.css"]');
+  if (stylesheet) stylesheet.href = 'style.css?v=' + encodeURIComponent(release);
+  import('./app.js?v=' + encodeURIComponent(release)).catch(error => {
+    console.error('Chargement de Scores impossible', error);
+    document.getElementById('screen').textContent = 'Chargement impossible. Vérifie ta connexion puis recharge la page.';
+  });
+</script>
 </body>
 </html>
