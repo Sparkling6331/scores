@@ -32,8 +32,52 @@ function emptyDb() {
     players: [],
     games: [],
     matches: [],
+    trash: {},
     locks: {},
   };
+}
+
+// Trash records keep a small tombstone after purge to prevent stale clients
+// from resurrecting deleted matches during a conflict merge.
+const TRASH_TTL_MS = 30 * 86400000;
+function normalizeTrash(db) {
+  db.trash ||= {};
+  let changed = false;
+  const now = Date.now();
+  for (const [id, record] of Object.entries(db.trash)) {
+    if (record.status === 'deleted' && now - Date.parse(record.at) >= TRASH_TTL_MS) {
+      db.trash[id] = { status: 'purged', at: record.at };
+      changed = true;
+    }
+    if (db.trash[id].status !== 'restored') {
+      const count = db.matches.length;
+      db.matches = db.matches.filter(m => m.id !== id);
+      if (db.matches.length !== count) changed = true;
+      if (db.locks?.[id]) { delete db.locks[id]; changed = true; }
+    }
+  }
+  return changed;
+}
+function adoptDb(db, revisionId) {
+  state.db = db;
+  state.revisionId = revisionId;
+  if (normalizeTrash(db)) scheduleSave();
+}
+function trashEntries() {
+  return Object.values(state.db.trash || {}).filter(r => r.status === 'deleted' && r.match && Date.now() - Date.parse(r.at) < TRASH_TTL_MS);
+}
+function restoreMatch(id) {
+  const record = state.db.trash?.[id];
+  if (!record || record.status !== 'deleted' || !record.match || Date.now() - Date.parse(record.at) >= TRASH_TTL_MS) {
+    if (normalizeTrash(state.db)) scheduleSave();
+    render(); return;
+  }
+  const match = record.match;
+  state.db.matches = state.db.matches.filter(m => m.id !== id);
+  state.db.matches.push(match);
+  state.db.trash[id] = { status: 'restored', at: new Date().toISOString() };
+  scheduleSave();
+  render();
 }
 
 // ---------- Helpers ----------
@@ -193,18 +237,25 @@ function mergeDbs(local, remote) {
     if (!Object.keys(locks[mid]).length) delete locks[mid];
   }
 
-  return {
+  const trash = { ...(remote.trash || {}) };
+  for (const [id, record] of Object.entries(local.trash || {})) {
+    const other = trash[id];
+    if (!other || record.at > other.at || (record.at === other.at && record.status === 'purged')) trash[id] = record;
+  }
+  const merged = {
     version: Math.max(local.version || 0, remote.version || 0) + 1,
     updatedAt: new Date().toISOString(),
-    players, games, matches, locks,
+    players, games, matches, locks, trash,
   };
+  normalizeTrash(merged);
+  return merged;
 }
 
 // ---------- Save (debounced + conflict-resolving) ----------
 let saveTimer = null;
 function scheduleSave() {
   if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(doSave, 800);
+  saveTimer = setTimeout(() => { saveTimer = null; doSave(); }, 800);
 }
 async function doSave() {
   if (state.saving) { state.saveQueued = true; return; }
@@ -218,6 +269,7 @@ async function doSave() {
   }, 15000);
   syncbar('warn', 'Sync…');
   try {
+    normalizeTrash(state.db);
     state.db.updatedAt = new Date().toISOString();
     state.db.version = (state.db.version || 0) + 1;
     try {
@@ -253,7 +305,7 @@ async function init() {
   }
   await drive.init({
     clientId: state.configuredClientId,
-    onDbChange: (db) => { state.db = db; state.revisionId = drive.getCachedRevision(); render(); },
+    onDbChange: (db) => { if (state.saving || saveTimer) { state.db = mergeDbs(state.db, db); state.revisionId = drive.getCachedRevision(); scheduleSave(); } else { adoptDb(db, drive.getCachedRevision()); } render(); },
     onSyncStatus: (s, m) => syncbar(s, m),
   });
   if (drive.cachedFileId()) {
@@ -309,7 +361,7 @@ async function afterSignIn(welcomeEl) {
     try {
       await drive.setFileId(fid);
       const { db, revisionId } = await drive.loadDb();
-      state.db = db; state.revisionId = revisionId;
+      adoptDb(db, revisionId);
       drive.startPoll(30000);
       return goto('home');
     } catch (e) {
@@ -323,7 +375,7 @@ async function afterSignIn(welcomeEl) {
   if (found.length === 1) {
     await drive.setFileId(found[0].id);
     const { db, revisionId } = await drive.loadDb();
-    state.db = db; state.revisionId = revisionId;
+    adoptDb(db, revisionId);
     drive.startPoll(30000);
     return goto('home');
   }
@@ -352,7 +404,7 @@ async function afterSignIn(welcomeEl) {
         const f = await drive.pickFile();
         await drive.setFileId(f.id);
         const { db, revisionId } = await drive.loadDb();
-        state.db = db; state.revisionId = revisionId;
+        adoptDb(db, revisionId);
         drive.startPoll(30000);
         goto('home');
       } catch (e) { alert('Sélection annulée ou échouée: ' + e.message); }
@@ -643,7 +695,9 @@ function deleteMatch(matchId) {
   if (!m) return;
   const game = state.db.games.find(g => g.id === m.gameId);
   const lbl = (game?.name || 'partie') + ' du ' + fmtDate(m.endedAt || m.startedAt);
-  if (!confirm(`Supprimer ${lbl} ? Cette action est irréversible.`)) return;
+  if (!confirm(`Placer ${lbl} dans la corbeille pendant 30 jours ?`)) return;
+  state.db.trash ||= {};
+  state.db.trash[matchId] = { status: 'deleted', at: new Date().toISOString(), match: m };
   state.db.matches = state.db.matches.filter(x => x.id !== matchId);
   if (state.db.locks?.[matchId]) delete state.db.locks[matchId];
   scheduleSave();
@@ -1067,7 +1121,7 @@ function renderPlayers(screen) {
       }
     }, 'Renommer'));
     // Allow delete only if never played
-    const used = state.db.matches.some(m => m.playerIds.includes(p.id));
+    const used = state.db.matches.some(m => m.playerIds.includes(p.id)) || trashEntries().some(r => r.match.playerIds.includes(p.id));
     if (!used) {
       row.appendChild(el('button', {
         class: 'danger',
@@ -1217,6 +1271,7 @@ function renderGames(screen) {
     const desc = g.end.type === 'threshold' ? `seuil ${g.end.value}` :
                  g.end.type === 'rounds'    ? `${g.end.value} manches` : 'manuel';
     const usedCount = state.db.matches.filter(m => m.gameId === g.id).length;
+    const usedInTrash = trashEntries().some(r => r.match.gameId === g.id);
     const row = el('div', { class: 'row' });
     row.appendChild(el('div', { class: 'nm' },
       el('div', {}, g.name),
@@ -1225,7 +1280,7 @@ function renderGames(screen) {
     row.appendChild(el('button', {
       onclick: () => { renderGames._editingId = g.id; render(); }
     }, '✏️ Modifier'));
-    if (usedCount === 0) {
+    if (usedCount === 0 && !usedInTrash) {
       row.appendChild(el('button', {
         class: 'danger',
         onclick: () => {
@@ -1451,13 +1506,15 @@ function renderHistory(screen) {
     { id: 'tour-records', label: 'Records par tour' },
     { id: 'match-records', label: 'Records de partie' },
     { id: 'extremes', label: 'Serrées / Longues' },
+    { id: 'trash', label: 'Corbeille (' + trashEntries().length + ')' },
   ];
-  let currentMode = 'list';
+  let currentMode = renderHistory._mode || 'list';
   const modeChips = {};
   const modeGrid = v.querySelector('#h-mode');
   for (const m of MODES) {
-    const chip = el('span', { class: 'chip' + (m.id === 'list' ? ' on' : ''), onclick: () => {
+    const chip = el('span', { class: 'chip' + (m.id === currentMode ? ' on' : ''), onclick: () => {
       currentMode = m.id;
+      renderHistory._mode = currentMode;
       Object.values(modeChips).forEach(c => c.classList.remove('on'));
       chip.classList.add('on');
       refresh();
@@ -1477,7 +1534,8 @@ function renderHistory(screen) {
     content.innerHTML = '';
     const arr = getFiltered();
     const filteredPlayerId = playerSel.value || null;
-    if (currentMode === 'list') renderHistoryList(content, arr, games, players);
+    if (currentMode === 'trash') renderTrash(content, games, players);
+    else if (currentMode === 'list') renderHistoryList(content, arr, games, players);
     else if (currentMode === 'tour-records') renderTourRecords(content, arr, games, players, filteredPlayerId);
     else if (currentMode === 'match-records') renderMatchRecords(content, arr, games, players, filteredPlayerId);
     else if (currentMode === 'extremes') renderExtremes(content, arr, games, players);
@@ -1486,6 +1544,26 @@ function renderHistory(screen) {
   gameSel.onchange = refresh;
   playerSel.onchange = refresh;
   refresh();
+}
+
+function renderTrash(host, games, players) {
+  const entries = trashEntries().sort((a,b) => b.at.localeCompare(a.at));
+  host.appendChild(el('div', { class: 'card' },
+    el('h3', {}, 'Corbeille'),
+    el('p', {}, 'Les parties sont conservées 30 jours après leur suppression. La purge se fait automatiquement lors de la connexion.')));
+  if (!entries.length) host.appendChild(el('div', { class: 'card' }, 'La corbeille est vide.'));
+  for (const r of entries) {
+    const m = r.match;
+    const days = Math.max(1, Math.ceil((Date.parse(r.at) + TRASH_TTL_MS - Date.now()) / 86400000));
+    host.appendChild(el('div', { class: 'card' },
+      el('h3', {}, (games[m.gameId]?.name || 'Partie') + ' du ' + fmtDate(m.endedAt || m.startedAt)),
+      el('p', {}, m.playerIds.map(id => players[id]?.name || '?').join(', ')),
+      el('p', {}, (m.status === 'finished' ? 'Terminée' : 'En cours') + ' · ' + m.rounds.length + ' tour(s)'),
+      el('small', {}, 'Supprimée le ' + fmtDate(r.at) + ' · ' + days + ' jour(s) restant(s)'),
+      el('div', { class: 'form-actions' }, el('button', { class: 'primary', onclick: () => {
+        if (confirm('Restaurer cette partie ?')) restoreMatch(m.id);
+      } }, 'Restaurer'))));
+  }
 }
 
 function renderHistoryList(host, arr, games, players) {
