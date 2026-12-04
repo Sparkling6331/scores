@@ -1363,73 +1363,72 @@ function drawStats(host, filt) {
     ));
   }
 
-  // Evolution chart for top 3 players
+  // Cumulative win rate for the top 3 players within the selected filters.
   const top = rows.slice(0, 3);
   if (top.length) {
-    const title = filt.gameId ? 'Évolution des totaux' : 'Évolution des totaux (top 3 joueurs)';
-    const subtitle = filt.gameId ? null : el('small', { style: 'display:block; margin-bottom:8px; color:var(--muted);' },
-      'Filtrer par jeu pour voir l\'évolution sur un seul jeu.');
-    const svg = drawEvoSvg(top.map(r => ({
-      pid: r.pid, name: players[r.pid]?.name || '?',
-      points: stats.evolution(state.db, r.pid, filt),
-    })));
-    host.appendChild(el('div', { class: 'card' }, el('h3', {}, title), subtitle, svg));
+    const subtitle = el('small', { style: 'display:block; margin-bottom:12px; color:var(--muted);' },
+      'Victoires / parties jouées depuis le début de la période sélectionnée. Une valeur par jour de jeu.');
+    const series = top.map(r => {
+      let wins = 0, played = 0;
+      const days = new Map();
+      for (const p of r.history) {
+        const d = new Date(p.date);
+        if (!Number.isFinite(d.getTime())) continue;
+        const day = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+        played++;
+        if (p.won) wins++;
+        days.set(day, { date: day, rate: 100 * wins / played, wins, played });
+      }
+      return { name: players[r.pid]?.name || '?', points: [...days.values()].sort((a,b) => a.date-b.date) };
+    });
+    host.appendChild(el('div', { class: 'card' }, el('h3', {}, 'Évolution du taux de victoire (top 3)'), subtitle, drawEvoSvg(series)));
   }
 }
 
 function drawEvoSvg(series) {
-  const COLORS = ['#2563eb', '#dc2626', '#16a34a', '#d97706', '#9333ea', '#0891b2'];
-  const W = 700, H = 220, P = 30;
+  const COLORS = ['#2563eb', '#dc2626', '#16a34a'];
+  const W = 340, H = 230, L = 42, R = 12, T = 14, B = 32;
   const allPts = series.flatMap(s => s.points);
   if (!allPts.length) return el('div', {}, 'Pas de données.');
-  const tMin = Math.min(...allPts.map(p => new Date(p.date).getTime()));
-  const tMax = Math.max(...allPts.map(p => new Date(p.date).getTime()));
-  const vMin = Math.min(...allPts.map(p => p.total));
-  const vMax = Math.max(...allPts.map(p => p.total));
-  const dx = tMax === tMin ? 1 : (tMax - tMin);
-  const dy = vMax === vMin ? 1 : (vMax - vMin);
-  const x = t => P + (new Date(t).getTime() - tMin) / dx * (W - 2 * P);
-  const y = v => H - P - (v - vMin) / dy * (H - 2 * P);
+  const tMin = Math.min(...allPts.map(p => p.date));
+  const tMax = Math.max(...allPts.map(p => p.date));
+  const x = t => tMax === tMin ? (L + W - R) / 2 : L + (t-tMin)/(tMax-tMin)*(W-L-R);
+  const y = v => H-B-v/100*(H-T-B);
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('viewBox', '0 0 '+W+' '+H);
   svg.setAttribute('class', 'evo');
-  // axes
-  for (const [x1, y1, x2, y2] of [[P, H - P, W - P, H - P], [P, P, P, H - P]]) {
-    const l = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-    l.setAttribute('x1', x1); l.setAttribute('y1', y1); l.setAttribute('x2', x2); l.setAttribute('y2', y2);
-    l.setAttribute('class', 'axis');
-    svg.appendChild(l);
+  svg.style.width = '100%';
+  svg.style.height = 'auto';
+  svg.style.display = 'block';
+  svg.setAttribute('role','img');
+  svg.setAttribute('aria-label','Évolution du taux de victoire, de 0 à 100 %');
+  function node(tag, attrs, label) {
+    const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [key,val] of Object.entries(attrs)) n.setAttribute(key,val);
+    if (label != null) n.textContent = label;
+    return n;
   }
-  // axis labels
-  const t1 = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-  t1.setAttribute('x', P); t1.setAttribute('y', H - P + 14); t1.textContent = new Date(tMin).toLocaleDateString('fr-FR');
-  svg.appendChild(t1);
-  const t2 = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-  t2.setAttribute('x', W - P - 80); t2.setAttribute('y', H - P + 14); t2.textContent = new Date(tMax).toLocaleDateString('fr-FR');
-  svg.appendChild(t2);
-  series.forEach((s, i) => {
-    const color = COLORS[i % COLORS.length];
+  for (const v of [0,25,50,75,100]) {
+    svg.appendChild(node('line',{x1:L,x2:W-R,y1:y(v),y2:y(v),class:'axis'}));
+    svg.appendChild(node('text',{x:L-5,y:y(v)+4,'text-anchor':'end'},v+'%'));
+  }
+  const ticks = tMin===tMax ? [tMin] : [tMin,tMax];
+  ticks.forEach((t,i) => svg.appendChild(node('text',{x:x(t),y:H-10,'text-anchor':ticks.length===1?'middle':i===0?'start':'end'},new Date(t).toLocaleDateString('fr-FR'))));
+  const legend = el('div',{style:'display:flex; flex-wrap:wrap; gap:8px 14px; font-size:13px; margin-top:8px;'});
+  series.forEach((s,i) => {
     if (!s.points.length) return;
-    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    let d = '';
-    s.points.forEach((p, j) => { d += (j ? ' L ' : 'M ') + x(p.date).toFixed(1) + ' ' + y(p.total).toFixed(1); });
-    path.setAttribute('d', d);
-    path.setAttribute('stroke', color);
-    svg.appendChild(path);
+    const color = COLORS[i % COLORS.length];
+    const d = s.points.map((p,j)=>(j?'L':'M')+' '+x(p.date)+' '+y(p.rate)).join(' ');
+    svg.appendChild(node('path',{d,stroke:color,fill:'none','stroke-width':2}));
     for (const p of s.points) {
-      const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-      c.setAttribute('cx', x(p.date)); c.setAttribute('cy', y(p.total)); c.setAttribute('r', 3);
-      c.setAttribute('fill', color); c.setAttribute('class', 'pt');
+      const c = node('circle',{cx:x(p.date),cy:y(p.rate),r:2.5,fill:color,class:'pt'});
+      c.appendChild(node('title',{},s.name+' : '+p.rate.toFixed(1)+' % ('+p.wins+'/'+p.played+')'));
       svg.appendChild(c);
     }
-    const lab = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-    lab.setAttribute('x', W - P - 100);
-    lab.setAttribute('y', P + 12 + i * 14);
-    lab.setAttribute('fill', color);
-    lab.textContent = s.name;
-    svg.appendChild(lab);
+    const last=s.points[s.points.length-1];
+    legend.appendChild(el('span',{},el('span',{style:'color:'+color+'; font-weight:bold;'},'● '),s.name+' '+Math.round(last.rate)+' %'));
   });
-  return svg;
+  return el('div',{},svg,legend);
 }
 
 // ---------- History ----------
