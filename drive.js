@@ -63,7 +63,7 @@ export async function signIn() {
   if (!tokenClient) throw new Error('OAuth non initialisé');
   return new Promise((resolve, reject) => {
     window.__authResolve = resolve;
-    try { tokenClient.requestAccessToken({ prompt: 'consent' }); }
+    try { tokenClient.requestAccessToken({ prompt: '' }); }
     catch (e) { reject(e); }
   });
 }
