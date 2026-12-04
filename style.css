@@ -324,6 +324,29 @@ table.stat th:first-child, table.stat td:first-child { text-align: left; }
 table.stat thead th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
 table.stat tbody tr:hover { background: var(--card-2); }
 
+/* Mobile ranking layout */
+@media (max-width: 600px) {
+  .stats .card:has(> table.stat) { min-width: 0; padding-inline: 8px; }
+  .stats .card > table.stat {
+    width: 100%;
+    max-width: 100%;
+    table-layout: fixed;
+    font-size: clamp(10px, 3vw, 13px);
+  }
+  .stats .card > table.stat th,
+  .stats .card > table.stat td {
+    padding: 6px 2px;
+    overflow-wrap: anywhere;
+  }
+  .stats .card > table.stat thead th {
+    font-size: clamp(9px, 2.6vw, 11px);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .stats .card > table.stat th:first-child { width: 24%; }
+}
+
+
 .h2h-grid { overflow-x: auto; }
 
 .edit-round-btn {
