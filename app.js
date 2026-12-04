@@ -2,6 +2,15 @@
 import * as drive from './drive.js';
 import * as stats from './stats.js';
 
+// Application release number (independent of the database revision).
+const APP_VERSION = '1.1.0';
+const versionLabel = document.createElement('small');
+versionLabel.textContent = 'v' + APP_VERSION;
+versionLabel.title = 'Version de l’application';
+versionLabel.style.cssText = 'display:inline-block;font-size:11px;font-weight:400;opacity:.75;margin-left:6px;white-space:nowrap;';
+document.querySelector('#topbar h1')?.appendChild(versionLabel);
+
+
 // ---------- State ----------
 const DEVICE_ID = (() => {
   let v = localStorage.getItem('scores.deviceId');
