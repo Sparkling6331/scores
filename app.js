@@ -3,7 +3,7 @@ import * as drive from './drive.js';
 import * as stats from './stats.js';
 
 // Application release number (independent of the database revision).
-const APP_VERSION = '1.1.2';
+const APP_VERSION = '1.1.3';
 const versionLabel = document.createElement('small');
 versionLabel.textContent = 'v' + APP_VERSION;
 versionLabel.title = 'Version de l’application';
