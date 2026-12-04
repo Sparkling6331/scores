@@ -3,7 +3,7 @@ import * as drive from './drive.js';
 import * as stats from './stats.js';
 
 // Application release number (independent of the database revision).
-const APP_VERSION = '1.1.4';
+const APP_VERSION = '1.1.5';
 const versionLabel = document.createElement('small');
 versionLabel.textContent = 'v' + APP_VERSION;
 versionLabel.title = 'Version de l’application';
@@ -1645,7 +1645,6 @@ function renderTrash(host, games, players) {
     const card = matchCard(m, games, players, { readOnly: true, deletable: false });
     card.style.cursor = 'default';
     card.style.marginBottom = '12px';
-    card.style.borderLeft = '4px solid var(--accent)';
     card.appendChild(el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;' },
       el('strong', { style: 'color:var(--accent);' }, m.rounds.length + ' tour(s)'),
       el('small', {}, 'Partie du ' + fmtDate(m.endedAt || m.startedAt)),
