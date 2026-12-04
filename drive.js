@@ -1,15 +1,14 @@
 // drive.js — Google OAuth (GIS) + Drive API (REST) + Picker + sync
 // Public API: init, signIn, signOut, ensureDb, loadDb, saveDb, pickFile,
-//             startPoll, stopPoll, getUser, initChangesToken
+//             startPoll, stopPoll, getUser
 //
 // Storage strategy:
 //   - One JSON file in Drive named "scores-famille-db.json" with appProperties.app="scores-famille".
 //   - Scope: drive.file (only files created/opened by this app).
 //   - For invited users, they must select the shared file via Google Picker once.
 //   - Optimistic concurrency: track headRevisionId; on conflict (412), refetch + merge + retry.
-//   - Change detection via Drive Changes API (changes.list) instead of headRevisionId polling.
 //
-// File ID is cached in localStorage per-account
+// File ID is cached in localStorage per-account.
 
 const DRIVE_FILE_NAME = 'scores-famille-db.json';
 const DRIVE_API = 'https://www.googleapis.com/drive/v3';
@@ -28,7 +27,6 @@ let pollInterval = 10000;
 let onChange = null;     // callback(db)
 let onStatus = null;     // callback(state, message)
 let pickerApiLoaded = false;
-let startPageToken = null;
 
 function status(state, msg) { if (onStatus) onStatus(state, msg); }
 
@@ -62,7 +60,7 @@ export function isSignedIn() { return !!accessToken; }
 export function getUser() { return { email: userEmail, name: userName }; }
 
 export async function signIn() {
-  if (!tokenClient) throw new Error('OAuth non initialisé);
+  if (!tokenClient) throw new Error('OAuth non initialisé');
   return new Promise((resolve, reject) => {
     window.__authResolve = resolve;
     try { tokenClient.requestAccessToken({ prompt: '' }); }
@@ -75,7 +73,7 @@ export function signOut() {
     google.accounts.oauth2.revoke(accessToken, () => {});
   }
   accessToken = null; userEmail = null; userName = null;
-  localStorage.removeItem('scores.fileId);
+  localStorage.removeItem('scores.fileId');
   fileId = null;
 }
 
@@ -106,7 +104,7 @@ async function driveFetch(url, opts = {}, externalSignal) {
   let r = await fetch(url, { ...opts, headers: hdrs, signal: makeSignal() });
 
   if (r.status === 401) {
-    status('warn', 'Renouvellement du token…);
+    status('warn', 'Renouvellement du token…');
     if (!originalCallback) originalCallback = tokenClient.callback;
     await new Promise((resolve, reject) => {
       const refreshTimer = setTimeout(() => {
@@ -153,7 +151,7 @@ export async function searchDbFile() {
 export async function createDbFile(initialContent) {
   const metadata = {
     name: DRIVE_FILE_NAME,
-    mimeType: 'application/json",
+    mimeType: 'application/json',
     appProperties: { app: 'scores-famille' },
   };
   const boundary = '-------scores-' + Math.random().toString(36).slice(2);
@@ -169,7 +167,7 @@ export async function createDbFile(initialContent) {
   const r = await driveFetch(
     `${UPLOAD_API}/files?uploadType=multipart&fields=id,headRevisionId`,
     {
-      method: 'POST",
+      method: 'POST',
       headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
       body,
     }
@@ -198,7 +196,7 @@ export function cachedFileId() {
 }
 
 export async function loadDb(externalSignal) {
-  if (!fileId) throw new Error('Pas de fileId);
+  if (!fileId) throw new Error('Pas de fileId');
   // Get content + revision in one go: download via alt=media, revision via separate metadata call.
   const [contentR, metaR] = await Promise.all([
     driveFetch(`${DRIVE_API}/files/${fileId}?alt=media`, {}, externalSignal),
@@ -218,14 +216,14 @@ export async function loadDb(externalSignal) {
 // we'll attempt to overwrite. Otherwise we refetch first to get current revision.
 // On conflict, the caller must re-merge and retry.
 export async function saveDb(db, expectedRevisionId, externalSignal) {
-  if (!fileId) throw new Error('Pas de fileId);
+  if (!fileId) throw new Error('Pas de fileId');
   const body = JSON.stringify(db);
   if (expectedRevisionId) {
     const r0 = await driveFetch(`${DRIVE_API}/files/${fileId}?fields=headRevisionId`, {}, externalSignal);
     if (r0.ok) {
       const m = await r0.json();
       if (m.headRevisionId !== expectedRevisionId) {
-        const err = new Error('conflict);
+        const err = new Error('conflict');
         err.code = 'CONFLICT';
         err.currentRevision = m.headRevisionId;
         throw err;
@@ -245,35 +243,20 @@ export async function saveDb(db, expectedRevisionId, externalSignal) {
 
 export function getCachedRevision() { return lastRevisionId; }
 
-// Drive Changes API: récupère un startPageToken une fois, puis changes.list
-// (requête ultra légère) au lieu de re-télécharger headRevisionId en boucle.
-export async function initChangesToken(externalSignal) {
-  const r = await driveFetch(`${DRIVE_API}/changes/startPageToken`, {}, externalSignal);
-  if (!r.ok) throw new Error('Changes startPageToken: ' + r.status);
-  const j = await r.json();
-  startPageToken = j.startPageToken;
-  return startPageToken;
-}
-
 export function startPoll(intervalMs = 10000) {
   pollInterval = intervalMs;
   stopPoll();
   const tick = async () => {
     if (!fileId || !accessToken) return;
     try {
-      if (!startPageToken) {
-        await initChangesToken();
-      }
-      const q = encodeURIComponent(`startPageToken=${startPageToken}&pageSize=1&fields=nextPageToken,newStartPageToken,changes(fileId)`);
-      const r = await driveFetch(`${DRIVE_API}/changes?${q}`);
+      const r = await driveFetch(`${DRIVE_API}/files/${fileId}?fields=headRevisionId`);
       if (r.ok) {
         const j = await r.json();
-        if (j.newStartPageToken) startPageToken = j.newStartPageToken;
-        const changed = (j.changes || []).some(c => c.fileId === fileId);
-        if (changed) {
+        if (j.headRevisionId && j.headRevisionId !== lastRevisionId) {
+          // remote changed -> reload
           const { db } = await loadDb();
           if (onChange) onChange(db);
-          status('ok', 'Synchronisé);
+          status('ok', 'Synchronisé');
         }
       }
     } catch (e) { status('error', 'Poll: ' + e.message); }
