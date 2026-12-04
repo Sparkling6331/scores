@@ -3,7 +3,7 @@ import * as drive from './drive.js';
 import * as stats from './stats.js';
 
 // Application release number (independent of the database revision).
-const APP_VERSION = '1.1.1';
+const APP_VERSION = '1.1.2';
 const versionLabel = document.createElement('small');
 versionLabel.textContent = 'v' + APP_VERSION;
 versionLabel.title = 'Version de l’application';
@@ -1753,7 +1753,71 @@ function renderExtremes(host, matches, games, players) {
   host.appendChild(mkCard('🤏 Parties les plus serrées (écart final)', tightRows.length ? tightRows : [el('div', {}, 'Aucune donnée.')]));
 }
 
-// ---------- Service Worker ----------
+// ---------- Service Worker & release detection ----------
+let serviceWorkerRegistration;
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+    .then(reg => { serviceWorkerRegistration = reg; return reg.update(); })
+    .catch(() => {});
 }
+
+function isNewerRelease(candidate, current) {
+  const a = candidate.split('.').map(Number), b = current.split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    if (a[i] !== b[i]) return a[i] > b[i];
+  }
+  return false;
+}
+
+let releaseCheckRunning = false;
+function showReleaseUpdate(version) {
+  let notice = document.getElementById('release-update');
+  if (notice && notice.dataset.version === version) return;
+  if (notice) notice.remove();
+  notice = el('div', { id: 'release-update', role: 'status',
+    style: 'display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;padding:6px 0 10px;font-size:13px;' });
+  notice.dataset.version = version;
+  const button = el('button', { class: 'primary', style: 'min-height:32px;padding:4px 12px;font-size:13px;',
+    onclick: async () => {
+      if (state.currentScreen === 'match' || state.currentScreen === 'newMatch') {
+        alert('Reviens à la liste des parties avant de mettre à jour.');
+        return;
+      }
+      if (state.saving || saveTimer || state.saveQueued || document.querySelector('#syncbar')?.classList.contains('error')) {
+        alert('Attends que la synchronisation soit terminée avant de mettre à jour.');
+        return;
+      }
+      button.disabled = true;
+      button.textContent = 'Mise à jour…';
+      try { await serviceWorkerRegistration?.update(); } catch (_) {}
+      if (state.saving || saveTimer || state.saveQueued || state.currentScreen === 'match' || state.currentScreen === 'newMatch' || document.querySelector('#syncbar')?.classList.contains('error')) {
+        button.disabled = false; button.textContent = 'Mettre à jour'; return;
+      }
+      const url = new URL(location.href);
+      url.searchParams.set('_scores_release', version + '-' + Date.now());
+      location.replace(url.href);
+    }
+  }, 'Mettre à jour');
+  notice.append(el('span', {}, 'Nouvelle version disponible : v' + version), button);
+  document.getElementById('topbar')?.appendChild(notice);
+}
+
+async function checkForRelease() {
+  if (releaseCheckRunning || document.hidden) return;
+  releaseCheckRunning = true;
+  try {
+    const url = new URL('./app.js', import.meta.url);
+    url.searchParams.set('_scores_version_check', String(Date.now()));
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) return;
+    const source = await res.text();
+    const version = source.match(/^const APP_VERSION = '(\d+\.\d+\.\d+)';$/m)?.[1];
+    if (version && isNewerRelease(version, APP_VERSION)) showReleaseUpdate(version);
+  } catch (_) {
+    // An offline or unavailable update server must not affect the scores.
+  } finally { releaseCheckRunning = false; }
+}
+
+checkForRelease();
+setInterval(checkForRelease, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForRelease(); });
