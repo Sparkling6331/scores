@@ -3,7 +3,7 @@ import * as drive from './drive.js';
 import * as stats from './stats.js';
 
 // Application release number (independent of the database revision).
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.1.1';
 const versionLabel = document.createElement('small');
 versionLabel.textContent = 'v' + APP_VERSION;
 versionLabel.title = 'Version de l’application';
@@ -1555,6 +1555,27 @@ function renderHistory(screen) {
   refresh();
 }
 
+function trashMatchDetails(m, players) {
+  const totals = stats.totalsOfMatch(m);
+  const table = el('table');
+  table.appendChild(el('thead', {}, el('tr', {}, el('th', {}, 'Tour'),
+    ...m.playerIds.map(pid => el('th', {}, players[pid]?.name || '?')))));
+  const body = el('tbody');
+  const running = Object.fromEntries(m.playerIds.map(pid => [pid, 0]));
+  for (const r of m.rounds) {
+    body.appendChild(el('tr', {}, el('td', {}, '#' + r.n), ...m.playerIds.map(pid => {
+      const sc = r.scores[pid];
+      if (sc == null) return el('td', {}, '–');
+      running[pid] += Number(sc);
+      return el('td', {}, String(sc) + ' (' + running[pid] + ')');
+    })));
+  }
+  body.appendChild(el('tr', {}, el('td', {}, el('strong', {}, 'Total')),
+    ...m.playerIds.map(pid => el('td', {}, el('strong', {}, String(totals[pid] ?? 0))))));
+  table.appendChild(body);
+  return el('div', { class: 'rounds', style: 'margin:10px 0; max-width:100%;' }, table);
+}
+
 function renderTrash(host, games, players) {
   const entries = trashEntries().sort((a,b) => b.at.localeCompare(a.at));
   host.appendChild(el('div', { class: 'card' },
@@ -1568,6 +1589,7 @@ function renderTrash(host, games, players) {
       el('h3', {}, (games[m.gameId]?.name || 'Partie') + ' du ' + fmtDate(m.endedAt || m.startedAt)),
       el('p', {}, m.playerIds.map(id => players[id]?.name || '?').join(', ')),
       el('p', {}, (m.status === 'finished' ? 'Terminée' : 'En cours') + ' · ' + m.rounds.length + ' tour(s)'),
+      trashMatchDetails(m, players),
       el('small', {}, 'Supprimée le ' + fmtDate(r.at) + ' · ' + days + ' jour(s) restant(s)'),
       el('div', { class: 'form-actions' }, el('button', { class: 'primary', onclick: () => {
         if (confirm('Restaurer cette partie ?')) restoreMatch(m.id);
