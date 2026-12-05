@@ -1,12 +1,12 @@
 // app.js — main controller for Scores Famille
-const assetVersion = new URL(import.meta.url).searchParams.get('v') || '1.1.9';
+const assetVersion = new URL(import.meta.url).searchParams.get('v') || '1.1.10';
 const [drive, stats] = await Promise.all([
   import('./drive.js?v=' + encodeURIComponent(assetVersion)),
   import('./stats.js?v=' + encodeURIComponent(assetVersion))
 ]);
 
 // Application release number (independent of the database revision).
-const APP_VERSION = '1.1.9';
+const APP_VERSION = '1.1.10';
 const versionLabel = document.createElement('small');
 versionLabel.textContent = 'v' + APP_VERSION;
 versionLabel.title = 'Version de l’application';
@@ -401,6 +401,51 @@ async function init() {
 }
 
 // ---------- Welcome / setup ----------
+function readScoresImport(text) {
+  let db;
+  try { db = JSON.parse(text); }
+  catch (_) { throw new Error('Ce fichier ne contient pas de JSON valide.'); }
+
+  const obj = x => !!x && typeof x === 'object' && !Array.isArray(x);
+  const name = x => typeof x === 'string' && x.trim().length > 0;
+  const id = x => name(x) && !['__proto__', 'constructor', 'prototype'].includes(x);
+  const date = x => typeof x === 'string' && Number.isFinite(Date.parse(x));
+  const unique = rows => new Set(rows.map(r => r.id)).size === rows.length;
+  const rule = r => obj(r) && (r.type === 'manual' ||
+    (['rounds', 'threshold'].includes(r.type) && Number.isFinite(r.value) && r.value > 0));
+  const match = m => obj(m) && id(m.id) && id(m.gameId) && date(m.startedAt) &&
+    ['ongoing', 'finished'].includes(m.status) &&
+    (m.endedAt == null || date(m.endedAt)) &&
+    Array.isArray(m.playerIds) && m.playerIds.every(id) &&
+    (m.winnerIds == null || (Array.isArray(m.winnerIds) && m.winnerIds.every(id))) &&
+    (m.endOverride == null || rule(m.endOverride)) &&
+    Array.isArray(m.rounds) && m.rounds.every(r => obj(r) && Number.isInteger(r.n) &&
+      r.n >= 1 && obj(r.scores) && Object.entries(r.scores).every(([pid, score]) =>
+        id(pid) && (score === null || Number.isFinite(score))));
+  const trashValid = trash => obj(trash) && Object.entries(trash).every(([mid, r]) =>
+    id(mid) && obj(r) && date(r.at) &&
+    (r.status === 'deleted' ? match(r.match) && r.match.id === mid :
+      ['restored', 'purged'].includes(r.status)));
+
+  if (!obj(db) || !Array.isArray(db.players) ||
+      !db.players.every(p => obj(p) && id(p.id) && name(p.name)) || !unique(db.players) ||
+      !Array.isArray(db.games) || !db.games.every(g => obj(g) && id(g.id) &&
+        name(g.name) && ['low', 'high'].includes(g.scoreDir) && rule(g.end)) || !unique(db.games) ||
+      !Array.isArray(db.matches) || !db.matches.every(match) || !unique(db.matches) ||
+      (db.trash != null && !trashValid(db.trash))) {
+    throw new Error('Choisis un fichier JSON de sauvegarde compatible avec Scores.');
+  }
+  return {
+    version: Number.isSafeInteger(db.version) && db.version > 0 ? db.version : 1,
+    updatedAt: date(db.updatedAt) ? db.updatedAt : new Date().toISOString(),
+    players: db.players,
+    games: db.games,
+    matches: db.matches,
+    trash: db.trash || {},
+    locks: {},
+  };
+}
+
 async function renderWelcome({ needsClientId, needsAuth }) {
   const screen = $('#screen');
   screen.innerHTML = '';
@@ -468,22 +513,47 @@ async function afterSignIn(welcomeEl) {
   if (welcomeEl) {
     welcomeEl.querySelector('#btn-signin').hidden = true;
     welcomeEl.querySelector('#setup-actions').hidden = false;
-    welcomeEl.querySelector('#btn-create-db').onclick = async () => {
-      const db = emptyDb();
-      await drive.createDbFile(db);
-      state.db = db; state.revisionId = drive.getCachedRevision();
-      drive.startPoll(30000);
-      goto('home');
-    };
-    welcomeEl.querySelector('#btn-create-db-seed').onclick = async () => {
+    const setup = welcomeEl.querySelector('#setup-actions');
+    const importInput = setup.querySelector('#import-db-file');
+    const buttons = [...setup.querySelectorAll('button')];
+    let creating = false;
+    async function createNewDb(getDb) {
+      if (creating) return;
+      creating = true;
+      buttons.forEach(b => { b.disabled = true; });
       try {
-        const seed = await fetch('./seed.json').then(r => r.json());
-        await drive.createDbFile(seed);
-        state.db = seed; state.revisionId = drive.getCachedRevision();
+        const db = await getDb();
+        if (!db) return;
+        normalizeTrash(db);
+        await drive.createDbFile(db);
+        state.db = db; state.revisionId = drive.getCachedRevision();
         drive.startPoll(30000);
         goto('home');
-      } catch (e) { alert('Import seed échoué: ' + e.message); }
+      } catch (e) { alert('Création de la base impossible : ' + e.message); }
+      finally {
+        creating = false;
+        buttons.forEach(b => { b.disabled = false; });
+      }
+    }
+    setup.querySelector('#btn-create-db').onclick = () => createNewDb(emptyDb);
+    setup.querySelector('#btn-import-db').onclick = () => importInput.click();
+    importInput.onchange = () => {
+      const file = importInput.files[0];
+      importInput.value = '';
+      if (!file) return;
+      return createNewDb(async () => {
+        if (file.size > 20 * 1024 * 1024) throw new Error('Le fichier dépasse la limite de 20 Mo.');
+        const db = readScoresImport(await file.text());
+        const message = 'Créer une nouvelle base dans ton Google Drive avec ' + db.players.length +
+          ' joueur(s) et ' + db.matches.length + ' partie(s) ? La base existante ne sera pas remplacée.';
+        return confirm(message) ? db : null;
+      });
     };
+    setup.querySelector('#btn-create-db-seed').onclick = () => createNewDb(async () => {
+      const res = await fetch('./seed.json?v=' + encodeURIComponent(assetVersion), { cache: 'no-store' });
+      if (!res.ok) throw new Error('Exemple de démonstration indisponible.');
+      return readScoresImport(await res.text());
+    });
     welcomeEl.querySelector('#btn-pick-db').onclick = async () => {
       try {
         const f = await drive.pickFile();

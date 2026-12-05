@@ -52,7 +52,10 @@
       <p>Aucune base trouvée. Choisis :</p>
       <button id="btn-create-db">Créer une nouvelle base</button>
       <button id="btn-pick-db">Sélectionner une base partagée (Picker)</button>
-      <button id="btn-create-db-seed">Créer + importer l'ancien Sheet (54 parties)</button>
+      <button id="btn-import-db" type="button">Importer un fichier JSON</button>
+      <input id="import-db-file" type="file" accept=".json,application/json" hidden>
+      <button id="btn-create-db-seed" type="button">Créer une base de démonstration</button>
+      <p><small>L’import crée une nouvelle base dans ton Google Drive. Le fichier choisi n’est pas publié sur GitHub.</small></p>
     </div>
   </section>
 </template>
@@ -185,7 +188,7 @@
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="https://apis.google.com/js/api.js" async defer></script>
 <script type="module">
-  const release = new URL(location.href).searchParams.get('_scores_release') || '1.1.9';
+  const release = new URL(location.href).searchParams.get('_scores_release') || '1.1.10';
   const stylesheet = document.querySelector('link[rel="stylesheet"][href="style.css"]');
   if (stylesheet) stylesheet.href = 'style.css?v=' + encodeURIComponent(release);
   import('./app.js?v=' + encodeURIComponent(release)).catch(error => {

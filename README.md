@@ -9,7 +9,7 @@ Web app de scores de jeux de société, synchronisée via Google Drive. Stateles
 - `app.js` — logique applicative
 - `drive.js` — OAuth Google + Drive API + Picker
 - `stats.js` — calculs de stats
-- `seed.json` : exemple fictif pour les essais.
+- `seed.json` — exemple fictif, sans données personnelles
 
 ## Setup en 4 étapes
 
@@ -22,7 +22,7 @@ Web app de scores de jeux de société, synchronisée via Google Drive. Stateles
    - User Type: **External**.
    - Remplis : nom de l'app `Scores Famille`, email de support (ton mail), email développeur (ton mail).
    - Scopes : laisse vide (les scopes sont demandés à la volée).
-   - Test users : ajoute les comptes Google autorisés.
+   - Test users : ajoute les emails Gmail des personnes invitées.
    - Save. Tu peux laisser l'app en mode "Testing" — pas besoin de publier (limite : 100 utilisateurs, on est largement sous).
 5. APIs & Services → Credentials → Create Credentials → **OAuth client ID** :
    - Type : **Web application**.
@@ -45,7 +45,7 @@ Alternative locale rapide pour test : `python3 -m http.server 8080` dans le doss
 1. Ouvre l'URL GitHub Pages.
 2. Colle ton Client ID dans le champ et Enregistre.
 3. Clique "Se connecter avec Google", autorise les permissions Drive.
-4. Crée une base de démonstration depuis l’application.
+4. Choisis **Créer une nouvelle base**, **Importer un fichier JSON** (une sauvegarde compatible avec Scores) ou **Créer une base de démonstration** (données fictives). L’app crée un fichier dans ton Drive sans écraser une base existante.
 5. Va dans ton Drive Google, retrouve le fichier `scores-famille-db.json` (recherche par nom), clic droit → **Partager** → ajoute les emails Gmail de la famille en **Éditeur**.
 
 ### 4. Configuration des autres joueurs
@@ -84,3 +84,9 @@ Le fichier `scores-famille-db.json` dans ton Drive est la seule source. Tu peux 
 - Pas d'offline complet : si Drive est inaccessible, les saisies récentes restent en mémoire mais ne se synchronisent qu'au retour réseau.
 - Pas de notifications push : seule la synchro par polling.
 - Picker : un invité doit refaire la sélection sur chaque nouveau navigateur/appareil (une seule fois par device).
+
+## Importer une sauvegarde privée
+
+Garde ton fichier de sauvegarde JSON sur ton appareil : ne l’ajoute pas au dépôt GitHub. Après connexion, dans **Base de données**, utilise **Importer un fichier JSON**. Le navigateur lit et vérifie le fichier, puis l’app crée une nouvelle base dans ton Drive si tu confirmes. L’import ne fusionne ni n’écrase une base existante.
+
+Si tu as déjà une base Scores, continue à l’utiliser ; les autres joueurs peuvent toujours la sélectionner avec Google Picker. Pour sauvegarder les données, télécharge ton fichier JSON depuis ton Drive.

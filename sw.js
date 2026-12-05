@@ -1,4 +1,4 @@
-const CACHE = 'scores-v6';
+const CACHE = 'scores-v7';
 const STATIC = [
   './icon-192.png',
   './icon-512.png',
@@ -22,6 +22,11 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  // The public demo seed must never be served from an older offline cache.
+  if (url.pathname.endsWith('/seed.json')) {
+    e.respondWith(fetch(e.request, { cache: 'no-store' }));
+    return;
+  }
   // Version probes must never be served from the offline cache.
   if (url.searchParams.has('_scores_version_check')) {
     e.respondWith(fetch(e.request, { cache: 'no-store' }));
