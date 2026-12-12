@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#4f46e5">
+<meta name="theme-color" content="#103d39">
 <meta name="description" content="Tracker de scores pour jeux de société, synchronisé via Google Drive">
 
 <!-- PWA / installabilité -->
@@ -23,11 +23,11 @@
 
 <header id="topbar">
   <div class="topbar-inner">
-    <h1>🎲 Scores</h1>
+    <h1>Scores</h1>
     <nav id="tabs"></nav>
     <div id="userbox"></div>
   </div>
-  <div id="syncbar"></div>
+  <div id="syncbar" role="status"></div>
 </header>
 
 <main id="screen"></main>
@@ -37,19 +37,20 @@
 <!-- Templates -->
 <template id="tpl-welcome">
   <section class="welcome card">
-    <h2>Bienvenue</h2>
-    <p>App de scores pour jeux de société, synchronisée via Google Drive.</p>
+    <div class="hero"><span class="eyebrow">Scores Famille</span><h2>À vous<br>de jouer !</h2></div>
+    <p>Comptez les points et retrouvez vos parties sur tous vos appareils avec Google Drive.</p>
     <div class="form-row">
-      <label>Google OAuth Client ID
+      <label>Identifiant client Google
         <input id="cfg-client-id" placeholder="xxxxxxxx.apps.googleusercontent.com">
       </label>
-      <small>Créé dans Google Cloud Console (voir README).</small>
+      <small>Utilise l’identifiant fourni par la personne qui a configuré Scores.</small>
     </div>
     <button id="btn-save-cfg" class="primary">Enregistrer</button>
     <button id="btn-signin" class="primary" hidden>Se connecter avec Google</button>
+    <button id="try-demo">Essayer sans compte</button>
     <div id="setup-actions" hidden>
       <h3>Base de données</h3>
-      <p>Aucune base trouvée. Choisis :</p>
+      <p>Choisis une base partagée ou crée ta propre base.</p>
       <button id="btn-create-db">Créer une nouvelle base</button>
       <button id="btn-pick-db">Sélectionner une base partagée (Picker)</button>
       <button id="btn-import-db" type="button">Importer un fichier JSON</button>
@@ -62,11 +63,11 @@
 
 <template id="tpl-home">
   <section class="home">
-    <button id="btn-new-match" class="primary big">+ Nouvelle partie</button>
-    <h2>Parties en cours</h2>
-    <div id="ongoing-list" class="cards"></div>
-    <h2>Dernières parties</h2>
-    <div id="recent-list" class="cards"></div>
+    <div id="featured"></div>
+    <button id="btn-new-match" class="big">Nouvelle partie</button>
+    <div id="ongoing-list"></div>
+    <div class="section-title"><h2>Dernières parties</h2><button id="all-history">Tout voir</button></div>
+    <div id="recent-list"></div>
   </section>
 </template>
 
@@ -80,7 +81,7 @@
     </div>
     <div id="nm-game-config"></div>
     <div class="form-row">
-      <label>Joueurs (min 2)</label>
+      <label>Joueurs · touche les prénoms dans l’ordre de la table</label>
       <div id="nm-players" class="chip-grid"></div>
     </div>
     <div class="form-actions">
@@ -98,14 +99,16 @@
         <small id="m-meta"></small>
       </div>
       <div class="match-actions">
-        <button id="m-end-manual" hidden>Terminer la partie</button>
-        <button id="m-back">←</button>
+        <button id="m-end-manual" hidden>Terminer</button>
+        <button id="m-back" aria-label="Retour aux parties">←</button>
       </div>
     </header>
+    <div id="m-winner" hidden></div>
+    <div class="section-title"><h2>Classement</h2><small id="m-rule"></small></div>
     <div id="m-totals" class="totals"></div>
+    <h2 id="rounds-title">Manches</h2>
     <div id="m-rounds" class="rounds"></div>
     <div id="m-entry" class="entry-area"></div>
-    <div id="m-winner" hidden></div>
   </section>
 </template>
 
@@ -150,7 +153,7 @@
 </template>
 
 <template id="tpl-stats">
-  <section class="stats">
+  <section class="stats"><h2>Palmarès</h2>
     <div class="filters card">
       <label>Jeu
         <select id="f-game"><option value="">Tous</option></select>
@@ -169,7 +172,7 @@
 </template>
 
 <template id="tpl-history">
-  <section class="history">
+  <section class="history"><h2>Historique</h2>
     <div class="filters card">
       <div class="filter-row">
         <label>Jeu
@@ -188,7 +191,7 @@
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="https://apis.google.com/js/api.js" async defer></script>
 <script type="module">
-  const release = new URL(location.href).searchParams.get('_scores_release') || '1.1.10';
+  const release = new URL(location.href).searchParams.get('_scores_release') || '2.0.0';
   const stylesheet = document.querySelector('link[rel="stylesheet"][href="style.css"]');
   if (stylesheet) stylesheet.href = 'style.css?v=' + encodeURIComponent(release);
   import('./app.js?v=' + encodeURIComponent(release)).catch(error => {

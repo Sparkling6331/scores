@@ -1,4 +1,4 @@
-const CACHE = 'scores-v7';
+const CACHE = 'scores-v8';
 const STATIC = [
   './icon-192.png',
   './icon-512.png',

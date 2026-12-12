@@ -2,11 +2,18 @@
 
 Web app de scores de jeux de société, synchronisée via Google Drive. Stateless côté serveur — un seul fichier JSON dans ton Drive sert de base de données partagée.
 
+## Version 2.0.0
+
+Sur l’écran de connexion, **Essayer sans compte** ouvre une table fictive privée et temporaire. Cette démo est effacée au rechargement. Elle ne modifie aucun fichier Drive. Le bouton **Créer une base de démonstration** proposé après connexion crée en revanche un fichier dans Drive.
+
+Les bases existantes restent compatibles. Le champ facultatif `avatar` d’un joueur enregistre son choix d’illustration. Pour le changer, touche son visage dans **Collection → Joueurs**. Dans **Réglages**, tu peux personnaliser la couleur ou te déconnecter après synchronisation.
+
 ## Contenu du dossier
 
 - `index.html` — interface
 - `style.css` — styles (mobile-first, dark/light auto)
 - `app.js` — logique applicative
+- `visuals.js` — illustrations, avatars et pictogrammes SVG
 - `drive.js` — OAuth Google + Drive API + Picker
 - `stats.js` — calculs de stats
 - `seed.json` — exemple fictif, sans données personnelles
@@ -52,28 +59,33 @@ Alternative locale rapide pour test : `python3 -m http.server 8080` dans le doss
 
 1. Tu leur envoies l'URL de l'app + le Client ID.
 2. Ils ouvrent l'URL, collent le Client ID, se connectent avec leur Google.
-3. L'app ne trouve pas le fichier automatiquement (sécurité du scope `drive.file`). Elle propose **"Sélectionner une base partagée (Picker)"**.
+3. Si la base ne s’ouvre pas automatiquement, choisir **Sélectionner une base partagée (Picker)**.
 4. Le Google Picker s'ouvre, ils choisissent `scores-famille-db.json` partagé par toi → c'est fait, accès permanent depuis cet appareil.
 
-> Le scope `drive.file` est volontairement restrictif : l'app ne voit que les fichiers que l'utilisateur a créés ou explicitement ouverts via Picker. Aucun accès à ton Drive entier.
+> **Autorisations Google** — Comme en 1.1.10, la connexion demande `drive.file` et `drive`. Cette seconde autorisation permet un accès étendu en lecture et écriture à Drive. L’application recherche ses bases par nom et marqueur. La démo sans compte ne demande aucune autorisation.
 
 ## Utilisation
 
-- **Nouvelle partie** : bouton sur la page d'accueil. Choisis le jeu, sélectionne les joueurs (chips cliquables), démarre.
-- **Saisie d'un tour** : verrou par tour. Quand quelqu'un clique "Saisir tour #X", les autres voient "🔒 X est en train de saisir (libère dans Ns)". Au bout de 30s sans validation, n'importe qui peut forcer la libération. Validation : Entrée ou bouton.
-- **Fin de partie auto** : selon la règle du jeu (seuil Skyjo 100 / 6 Qui Prend 66, manches Sushi Go, manuel Skip-Bo). Le vainqueur s'affiche en bandeau.
-- **Stats** : filtres par jeu et période. KPI, classement, podium par jeu, face-à-face V-N-D, courbe d'évolution (visible quand on filtre sur un jeu).
-- **Historique** : toutes les parties terminées, cliquables pour revoir les tours.
+- **Parties** reprend la partie la plus récente. Pour en créer une, sélectionne les joueurs dans l’ordre de la table. Cet ordre reste fixe pendant la saisie.
+- **Saisir la manche** réserve la saisie pour cet appareil pendant deux minutes, avec renouvellement en cas d’activité. Entrée passe au joueur suivant. Un score vide est différent de zéro. Une option explicite permet d’ignorer des cases vides après vérification.
+- **Classement** affiche les totaux et les ex æquo. Le graphique dépliable apparaît dès la deuxième manche. Le crayon corrige une manche en cours de partie.
+- **Résultat final** permet une revanche, une réouverture ou le partage du classement en texte si le navigateur le permet.
+- **Palmarès** regroupe les statistiques, les podiums, les face-à-face et les courbes de victoire.
+- **Historique** donne accès aux parties terminées, aux records et à la corbeille.
+
+## Vérification
+
+Exécuter `node test_stats.mjs` avec Node.js 24. Dans la démo, reprendre Skyjo et saisir −2, 12, 8 et 44. Le seuil de 100 est franchi et Léa termine en tête avec 26 points. Tester ensuite la revanche.
 
 ## Synchro
 
-- Polling Drive toutes les 2.5 s pendant une partie active, 10 s sinon.
+- Polling Drive toutes les 5 s pendant une partie active, 30 s sinon.
 - En cas d'écriture concurrente, l'app refetch + fusionne + réécrit automatiquement. Latence typique : 2–5 s entre la saisie sur un appareil et l'apparition sur les autres.
 - Stratégie de merge : union pour joueurs/jeux/parties ; pour les tours, la dernière saisie (timestamp) gagne par (matchId, n).
 
 ## Ajouter un nouveau jeu
 
-Onglet **Jeux** → formulaire en bas. Choisis nom, sens (bas/haut gagne), condition de fin (seuil / nb manches / manuel).
+Onglet **Collection → Jeux** → formulaire en bas. Choisis nom, sens (bas/haut gagne), condition de fin (seuil / nb manches / manuel).
 
 ## Sauvegarde / récupération
 

@@ -4,7 +4,7 @@
 //
 // Storage strategy:
 //   - One JSON file in Drive named "scores-famille-db.json" with appProperties.app="scores-famille".
-//   - Scope: drive.file (only files created/opened by this app).
+//   - Existing installations use drive and drive.file for shared databases.
 //   - For invited users, they must select the shared file via Google Picker once.
 //   - Optimistic concurrency: track headRevisionId; on conflict (412), refetch + merge + retry.
 //
@@ -17,6 +17,7 @@ const SCOPES = 'https://www.googleapis.com/auth/drive.file https://www.googleapi
 
 let CFG = { clientId: null };
 let tokenClient = null;
+let signInRequest = null;
 let accessToken = null;
 let userEmail = null;
 let userName = null;
@@ -42,11 +43,22 @@ export function init({ clientId, onDbChange, onSyncStatus }) {
           client_id: clientId,
           scope: SCOPES,
           prompt: '',
-          callback: (resp) => {
-            if (resp.error) { status('error', 'OAuth: ' + resp.error); return; }
+          error_callback: () => {
+            signInRequest?.reject(new Error('Connexion Google interrompue.'));
+            signInRequest = null;
+          },
+          callback: async resp => {
+            const request = signInRequest;
+            signInRequest = null;
+            if (resp.error) {
+              request?.reject(new Error(resp.error));
+              return;
+            }
             accessToken = resp.access_token;
-            fetchUserInfo().then(() => status('ok', 'Connecté'));
-            if (window.__authResolve) { window.__authResolve(); window.__authResolve = null; }
+            // Resolve identity before looking up pending saves for this account.
+            await fetchUserInfo();
+            status('ok', 'Connecté');
+            request?.resolve();
           },
         });
         resolve();
@@ -62,7 +74,7 @@ export function getUser() { return { email: userEmail, name: userName }; }
 export async function signIn() {
   if (!tokenClient) throw new Error('OAuth non initialisé');
   return new Promise((resolve, reject) => {
-    window.__authResolve = resolve;
+    signInRequest = { resolve, reject };
     try { tokenClient.requestAccessToken({ prompt: '' }); }
     catch (e) { reject(e); }
   });
@@ -79,13 +91,14 @@ export function signOut() {
 
 async function fetchUserInfo() {
   try {
-    const r = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+    const r = await fetch(DRIVE_API + '/about?fields=user(displayName,emailAddress)', {
+      signal: AbortSignal.timeout(8000),
       headers: { Authorization: 'Bearer ' + accessToken }
     });
     if (r.ok) {
       const j = await r.json();
-      userEmail = j.email;
-      userName = j.name || j.email;
+      userEmail = j.user?.emailAddress;
+      userName = j.user?.displayName || userEmail;
     }
   } catch (e) { /* ignore */ }
 }
