@@ -318,6 +318,19 @@ table.stat tbody tr:last-child td { border-bottom: 0; }
 table.stat th:first-child, table.stat td:first-child { text-align: left; }
 table.stat thead th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
 table.stat tbody tr:hover { background: var(--card-2); }
+table.ranking thead th { padding: 0; }
+.ranking th button {
+  width: 100%; padding: 0 8px; border: 0; border-radius: 8px;
+  background: transparent; font: inherit; letter-spacing: inherit;
+  text-transform: inherit; text-align: inherit; touch-action: manipulation;
+}
+.ranking th button span { display: inline-block; width: 1em; margin-left: 4px; font-size: 15px; text-align: center; }
+.ranking th button:hover { color: var(--text); background: var(--card-2); }
+.ranking th[aria-sort] button { color: var(--text); background: var(--accent-soft); font-weight: 750; }
+.ranking th button:focus-visible { outline-offset: -3px; }
+.ranking th:first-child { z-index: 1; }
+.ranking th:not(:first-child) button { scroll-margin-left: 110px; }
+.ranking td { font-variant-numeric: tabular-nums; }
 
 /* Mobile ranking layout */
 .stats .card, .history .card { overflow-x: auto; }

@@ -1,5 +1,5 @@
 // app.js — main controller for Scores Famille
-const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.0.0';
+const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.0.1';
 const [drive, stats, ui] = await Promise.all([
   import('./drive.js?v=' + encodeURIComponent(assetVersion)),
   import('./stats.js?v=' + encodeURIComponent(assetVersion)),
@@ -7,7 +7,7 @@ const [drive, stats, ui] = await Promise.all([
 ]);
 
 // Application release number (independent of the database revision).
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.0.1';
 document.querySelector('#topbar h1').prepend(ui.mark());
 
 // ---------- State ----------
@@ -22,6 +22,7 @@ const state = {
   demo: false,
   revisionId: null,
   currentScreen: 'home',
+  rankingSort: { key: 'winRate', direction: -1 },
   currentMatchId: null,
   newMatch: { gameId: null, playerIds: [] },
   saveQueued: false,
@@ -1695,6 +1696,59 @@ function renderStats(screen) {
   recompute();
 }
 
+function playerRanking(rows, players) {
+  const columns = [
+    ['name', 'Joueur'], ['played', 'Parties'], ['wins', 'Victoires'],
+    ['winRate', 'Taux'], ['avg', 'Moy.'], ['best', 'Meilleur'], ['worst', 'Pire'],
+  ];
+  const head = el('tr');
+  const body = el('tbody');
+  const sort = state.rankingSort;
+  const name = r => players[r.pid]?.name || '?';
+  const collator = new Intl.Collator('fr', { sensitivity: 'base', numeric: true });
+
+  function refresh() {
+    const { key, direction } = sort;
+    columns.forEach(([column], i) => {
+      const th = head.children[i];
+      const active = column === key;
+      if (active) th.setAttribute('aria-sort', direction === 1 ? 'ascending' : 'descending');
+      else th.removeAttribute('aria-sort');
+      th.querySelector('span').textContent = active ? (direction === 1 ? '↑' : '↓') : '↕';
+    });
+
+    // Keep the original ranking for the chart and use it to break ties.
+    const ordered = [...rows].sort((a, b) => {
+      if (key === 'name') return direction * collator.compare(name(a), name(b));
+      if (a[key] == null || b[key] == null) return Number(a[key] == null) - Number(b[key] == null);
+      return direction * (a[key] - b[key]);
+    });
+    body.replaceChildren(...ordered.map(r => el('tr', {},
+      el('td', {}, name(r)),
+      el('td', {}, String(r.played)),
+      el('td', {}, String(r.wins)),
+      el('td', {}, (r.winRate * 100).toFixed(0) + '%'),
+      el('td', {}, r.avg.toFixed(1)),
+      el('td', {}, r.best == null ? '–' : String(r.best)),
+      el('td', {}, r.worst == null ? '–' : String(r.worst)),
+    )));
+  }
+
+  for (const [key, label] of columns) {
+    const button = el('button', {
+      type: 'button', title: 'Trier par ' + label,
+      onclick: () => {
+        sort.direction = sort.key === key ? -sort.direction : (key === 'name' ? 1 : -1);
+        sort.key = key;
+        refresh();
+      },
+    }, label, el('span', { 'aria-hidden': 'true' }));
+    head.append(el('th', { scope: 'col' }, button));
+  }
+  refresh();
+  return el('table', { class: 'stat ranking', 'aria-label': 'Classement des joueurs' }, el('thead', {}, head), body);
+}
+
 function drawStats(host, filt) {
   host.innerHTML = '';
   const kpis = stats.playerKpis(state.db, filt);
@@ -1731,26 +1785,7 @@ function drawStats(host, filt) {
     host.append(podium);
   }
   rows.sort((a, b) => b.winRate - a.winRate || b.wins - a.wins);
-  const t = el('table', { class: 'stat' });
-  const head = el('tr',
-    {}, el('th', {}, 'Joueur'), el('th', {}, 'Parties'), el('th', {}, 'Victoires'),
-    el('th', {}, 'Taux'), el('th', {}, 'Moy.'), el('th', {}, 'Meilleur'), el('th', {}, 'Pire')
-  );
-  t.appendChild(el('thead', {}, head));
-  const tb = el('tbody');
-  for (const r of rows) {
-    tb.appendChild(el('tr', {},
-      el('td', {}, players[r.pid]?.name || '?'),
-      el('td', {}, String(r.played)),
-      el('td', {}, String(r.wins)),
-      el('td', {}, (r.winRate * 100).toFixed(0) + '%'),
-      el('td', {}, r.avg.toFixed(1)),
-      el('td', {}, r.best == null ? '–' : String(r.best)),
-      el('td', {}, r.worst == null ? '–' : String(r.worst)),
-    ));
-  }
-  t.appendChild(tb);
-  host.appendChild(el('div', { class: 'card' }, el('h3', {}, 'Classement'), t));
+  host.appendChild(el('div', { class: 'card' }, el('h3', {}, 'Classement'), playerRanking(rows, players)));
 
   // Podium per game (only if no game filter)
   if (!filt.gameId) {
