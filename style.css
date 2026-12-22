@@ -666,3 +666,47 @@ input.warn-empty { border-color: var(--warn) !important; outline: 2px solid var(
 @keyframes tabWiggle { 25% { transform: rotate(-14deg); } 60% { transform: rotate(10deg); } }
 
 .confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 150; }
+
+/* ---------- Panneaux ----------
+   Le <dialog> couvre l'écran et sert de voile ; .sheet est le panneau visible. */
+.overlay {
+  position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0;
+  padding: 12px max(12px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: rgba(4, 20, 18, .58); color: var(--text); touch-action: none; overflow: hidden;
+  animation: fadeIn .18s ease-out;
+}
+.overlay[open] { display: flex; align-items: flex-end; justify-content: center; }
+.overlay::backdrop { background: none; }
+/* En haut de l'écran : le clavier ne peut pas recouvrir le champ. */
+.overlay.with-field { align-items: flex-start; padding-top: max(9vh, calc(12px + env(safe-area-inset-top))); }
+.sheet {
+  width: 100%; max-width: 440px; max-height: 100%; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain;
+  padding: 24px 20px 20px; border-radius: 28px; background: var(--card); border: 1px solid var(--border);
+  text-align: center; animation: sheetUp .42s var(--glide);
+}
+.with-field .sheet { animation-name: sheetDown; }
+.sheet h2 { margin: 0; font-size: 25px; line-height: 1.15; letter-spacing: -.035em; text-wrap: balance; }
+.sheet p { margin: 8px 0 0; color: var(--muted); text-wrap: pretty; overflow-wrap: anywhere; }
+.sheet .picture { display: flex; justify-content: center; min-height: 60px; align-items: center; margin-bottom: 14px; animation: popIn .45s var(--spring) .12s backwards; }
+.sheet .picture > .faces { margin: 14px 0 0 6px; max-width: none; justify-content: center; }
+.sheet .picture .faces .face { border-color: var(--card); }
+.sheet .picture .faces .crown { width: 34px; margin-left: -17px; top: -13px; }
+.sheet .picture > .tile { transform: scale(1.25); }
+.sheet .alert > svg:not(.face) { width: 60px; height: 60px; padding: 16px; border-radius: 50%; background: var(--bad-soft); color: var(--bad); }
+.sheet input, .sheet textarea { width: 100%; margin-top: 16px; text-align: center; font-size: 18px; font-weight: 600; background: var(--card-2); }
+.sheet textarea {
+  font-family: inherit; font-size: 16px; color: inherit; padding: 12px; resize: none; text-align: left;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
+.sheet-actions { display: flex; flex-wrap: wrap-reverse; gap: 10px; margin-top: 22px; }
+.sheet-actions button { flex: 1 1 130px; min-height: 52px; border-radius: 16px; }
+.sheet-actions .danger { --side: #8f1717; background: #cf2222; border: 0; box-shadow: 0 var(--lift, 4px) 0 var(--side); }
+.sheet-actions .danger:active { --lift: 1px; transform: translateY(3px); }
+.overlay.closing { opacity: 0; transition: opacity .15s ease-in; }
+.overlay.closing .sheet { transform: translateY(24px); transition: transform .15s ease-in; }
+@keyframes sheetUp { from { transform: translateY(100%); } 65% { transform: translateY(-7px); } }
+@keyframes sheetDown { from { opacity: 0; transform: translateY(-28px); } }
+@media (min-width: 768px) {
+  .overlay[open] { align-items: center; }
+  .sheet { animation-name: sheetDown; }
+}
