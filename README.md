@@ -2,6 +2,10 @@
 
 Web app de scores de jeux de société, synchronisée via Google Drive. Stateless côté serveur — un seul fichier JSON dans ton Drive sert de base de données partagée.
 
+## Version 2.2.0
+
+Les confirmations et les saisies s’ouvrent dans des panneaux aux couleurs de l’app, au lieu des fenêtres du navigateur. Toucher à côté, ou la touche Échap, revient à annuler.
+
 ## Version 2.1.0
 
 - **Visages** : ils réagissent aux scores pendant la saisie, le meneur porte une couronne. Huit avatars au choix.
@@ -25,6 +29,7 @@ Les bases existantes restent compatibles. Le champ facultatif `avatar` d’un jo
 - `app.js` — logique applicative
 - `visuals.js` — illustrations, avatars et pictogrammes SVG
 - `fx.js` — animations et confettis
+- `panels.js` — panneaux de confirmation et de saisie
 - `fonts/` — police Bricolage Grotesque (licence OFL)
 - `drive.js` — OAuth Google + Drive API + Picker
 - `stats.js` — calculs de stats

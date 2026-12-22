@@ -1,14 +1,15 @@
 // app.js — main controller for Scores Famille
-const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.1.0';
-const [drive, stats, ui, fx] = await Promise.all([
+const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.2.0';
+const [drive, stats, ui, fx, { createPanels }] = await Promise.all([
   import('./drive.js?v=' + encodeURIComponent(assetVersion)),
   import('./stats.js?v=' + encodeURIComponent(assetVersion)),
   import('./visuals.js?v=' + encodeURIComponent(assetVersion)),
-  import('./fx.js?v=' + encodeURIComponent(assetVersion))
+  import('./fx.js?v=' + encodeURIComponent(assetVersion)),
+  import('./panels.js?v=' + encodeURIComponent(assetVersion))
 ]);
 
 // Application release number (independent of the database revision).
-const APP_VERSION = '2.1.0';
+const APP_VERSION = '2.2.0';
 document.querySelector('#topbar h1').prepend(ui.mark());
 
 // ---------- State ----------
@@ -99,10 +100,11 @@ function restoreMatch(id) {
   render();
 }
 
-function purgeMatch(id) {
+async function purgeMatch(id) {
+  if (!await ask({ title: 'Supprimer définitivement ?', text: 'Tu ne pourras plus restaurer cette partie dans Scores.',
+    picture: ui.icon('trash'), action: 'Supprimer', danger: true })) return;
   const record = state.db.trash?.[id];
-  if (!record || record.status !== 'deleted' || !record.match) return;
-  if (!confirm('Supprimer définitivement cette partie de la corbeille ? Tu ne pourras plus la restaurer dans Scores.')) return;
+  if (!record || record.status !== 'deleted' || !record.match) { render(); return; }
   state.db.trash[id] = { status: 'purged', at: new Date().toISOString() };
   state.db.matches = state.db.matches.filter(m => m.id !== id);
   if (state.db.locks?.[id]) delete state.db.locks[id];
@@ -128,6 +130,9 @@ const el = (tag, attrs = {}, ...children) => {
   }
   return e;
 };
+const { ask, askText, tell, showText } = createPanels({ el, calm: fx.calm });
+const matchById = id => state.db.matches.find(m => m.id === id);
+const listNames = names => names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' et ' + names.at(-1);
 const tpl = id => document.getElementById(id).content.firstElementChild.cloneNode(true);
 const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtDate = iso => { const d = new Date(iso); return d.toLocaleDateString('fr-FR'); };
@@ -441,13 +446,13 @@ async function renderWelcome({ needsClientId, waiting = false }) {
   v.querySelector('.hero').append(ui.cards());
   v.querySelector('#try-demo').onclick = startDemo;
   v.querySelector('#cfg-client-id').value = state.configuredClientId;
-  v.querySelector('#btn-save-cfg').onclick = () => {
+  v.querySelector('#btn-save-cfg').onclick = async () => {
     let id = v.querySelector('#cfg-client-id').value.trim();
     // Strip accidental protocol prefix and trailing slashes
     id = id.replace(/^https?:\/\//i, '').replace(/\/+$/, '').trim();
-    if (!id) return alert('Renseigne le Client ID.');
+    if (!id) return showToast('Renseigne l’identifiant client Google.', 2600);
     if (!/\.apps\.googleusercontent\.com$/.test(id)) {
-      if (!confirm("Le Client ID devrait finir par '.apps.googleusercontent.com'. Continuer quand même ?")) return;
+      if (!await ask({ title: 'Garder cet identifiant ?', text: 'Il devrait finir par « .apps.googleusercontent.com ». La connexion risque d’échouer.', action: 'Garder' })) return;
     }
     state.configuredClientId = id;
     localStorage.setItem('scores.clientId', id);
@@ -466,7 +471,7 @@ async function renderWelcome({ needsClientId, waiting = false }) {
       try {
         await drive.signIn();
         await afterSignIn(v);
-      } catch (e) { btn.disabled = false; v.querySelector('#try-demo').hidden = false; alert('Connexion échouée: ' + e.message); }
+      } catch (e) { btn.disabled = false; v.querySelector('#try-demo').hidden = false; tell({ title: 'Connexion échouée', text: e.message }); }
     };
   }
 }
@@ -518,7 +523,7 @@ async function afterSignIn(welcomeEl) {
         state.db = db; state.revisionId = drive.getCachedRevision();
         drive.startPoll(30000);
         goto('home');
-      } catch (e) { alert('Création de la base impossible : ' + e.message); }
+      } catch (e) { tell({ title: 'Création de la base impossible', text: e.message }); }
       finally {
         creating = false;
         buttons.forEach(b => { b.disabled = false; });
@@ -533,9 +538,13 @@ async function afterSignIn(welcomeEl) {
       return createNewDb(async () => {
         if (file.size > 20 * 1024 * 1024) throw new Error('Le fichier dépasse la limite de 20 Mo.');
         const db = readScoresImport(await file.text());
-        const message = 'Créer une nouvelle base dans ton Google Drive avec ' + db.players.length +
-          ' joueur(s) et ' + db.matches.length + ' partie(s) ? La base existante ne sera pas remplacée.';
-        return confirm(message) ? db : null;
+        const ok = await ask({
+          title: 'Créer cette base ?',
+          text: 'Elle contiendra ' + db.players.length + ' joueur(s) et ' + db.matches.length +
+            ' partie(s) dans ton Google Drive. Une base existante ne sera pas remplacée.',
+          action: 'Créer',
+        });
+        return ok ? db : null;
       });
     };
     setup.querySelector('#btn-create-db-seed').onclick = () => createNewDb(async () => {
@@ -551,7 +560,7 @@ async function afterSignIn(welcomeEl) {
         adoptDb(db, revisionId);
         drive.startPoll(30000);
         goto('home');
-      } catch (e) { alert('Sélection annulée ou échouée: ' + e.message); }
+      } catch (e) { tell({ title: 'Aucune base sélectionnée', text: e.message }); }
     };
   }
 }
@@ -631,7 +640,7 @@ function renderTopbar() {
         onchange: e => { fx.setAnimations(e.target.checked); fx.pop(e.target); },
       })),
       el('button', { onclick: () => {
-        if (state.pendingSave || state.saving) return alert('Attends la fin de la synchronisation.');
+        if (state.pendingSave || state.saving) return showToast('Attends la fin de la synchronisation.', 2600);
         drive.signOut();
         location.reload();
       } }, 'Déconnexion')
@@ -956,8 +965,8 @@ function renderNewMatch(screen) {
   updatePlayerCountHint();
   v.querySelector('#nm-cancel').onclick = () => goto('home');
   v.querySelector('#nm-start').onclick = () => {
-    if (state.newMatch.playerIds.length < 2) { haptic('error'); fx.shake(pls); return alert('Sélectionne au moins 2 joueurs.'); }
-    if (!state.newMatch.gameId) return alert('Choisis un jeu.');
+    if (state.newMatch.playerIds.length < 2) { haptic('error'); fx.shake(pls); return showToast('Sélectionne au moins 2 joueurs.', 2600); }
+    if (!state.newMatch.gameId) return showToast('Choisis un jeu.', 2600);
     const game = state.db.games.find(g => g.id === state.newMatch.gameId);
     const m = {
       id: 'm_' + Math.random().toString(36).slice(2, 12),
@@ -970,7 +979,7 @@ function renderNewMatch(screen) {
     // For "rounds" games, allow custom value
     const customRounds = v.querySelector('#nm-rounds');
     if (game.end.type === 'rounds' && customRounds) {
-      if (!customRounds.value || !customRounds.reportValidity()) return alert('Indique un nombre entier de manches supérieur à zéro.');
+      if (!customRounds.value || !customRounds.reportValidity()) return showToast('Indique un nombre entier de manches supérieur à zéro.', 2600);
       m.endOverride = { type: 'rounds', value: customRounds.valueAsNumber };
     }
     state.db.matches.push(m);
@@ -998,12 +1007,17 @@ function duplicateMatch(m) {
   goto('newMatch');
 }
 
-function deleteMatch(matchId) {
-  const m = state.db.matches.find(x => x.id === matchId);
+async function deleteMatch(matchId) {
+  let m = matchById(matchId);
   if (!m) return;
   const game = state.db.games.find(g => g.id === m.gameId);
-  const lbl = (game?.name || 'partie') + ' du ' + fmtDate(m.endedAt || m.startedAt);
-  if (!confirm(`Placer ${lbl} dans la corbeille pendant 30 jours ?`)) return;
+  if (!await ask({
+    title: 'Mettre à la corbeille ?',
+    text: (game?.name || 'Partie') + ' du ' + fmtDate(m.endedAt || m.startedAt) + '. Tu pourras la restaurer pendant 30 jours.',
+    picture: ui.icon('trash'), action: 'À la corbeille', danger: true,
+  })) return;
+  m = matchById(matchId);
+  if (!m) { render(); return; }
   state.db.trash ||= {};
   state.db.trash[matchId] = { status: 'deleted', at: new Date().toISOString(), match: m };
   state.db.matches = state.db.matches.filter(x => x.id !== matchId);
@@ -1167,8 +1181,8 @@ function renderMatch(screen) {
     const btn = v.querySelector('#m-end-manual');
     btn.hidden = false;
     btn.onclick = () => {
-      if (!m.rounds.length) return alert('Saisis une première manche avant de terminer.');
-      if (confirm('Terminer la partie et enregistrer le classement ?')) endMatch(m, game);
+      if (!m.rounds.length) return showToast('Saisis une première manche avant de terminer.', 2600);
+      confirmEnd(m.id);
     };
   }
   // Delete button — added dynamically
@@ -1364,18 +1378,21 @@ function renderMatch(screen) {
         try {
           if (navigator.share) await navigator.share({ text });
           else { await navigator.clipboard.writeText(text); showToast('Résultat copié'); }
-        } catch (e) { if (e.name !== 'AbortError') prompt('Copier le résultat', text); }
+        } catch (e) { if (e.name !== 'AbortError') showText({ title: 'Copier le résultat', text: 'Sélectionne le texte pour le copier.', label: 'Résultat', value: text }); }
       } }, navigator.share ? 'Partager' : 'Copier le résultat'));
     }
     bannerActions.appendChild(el('button', {
-      onclick: () => {
-        if (!confirm('Rouvrir cette partie pour continuer à jouer ?')) return;
-        m.status = 'ongoing';
-        delete m.endedAt;
-        delete m.winnerIds;
-        _celebratedMatches.delete(m.id);
+      onclick: async () => {
+        if (!await ask({ title: 'Rouvrir la partie ?', text: 'Tu pourras ajouter des manches. Pour la finir, il faudra toucher « Terminer ».',
+          picture: ui.gameTile(state.db.games.findIndex(g => g.id === m.gameId)), action: 'Rouvrir' })) return;
+        const current = matchById(m.id);
+        if (!current) { render(); return; }
+        current.status = 'ongoing';
+        delete current.endedAt;
+        delete current.winnerIds;
+        _celebratedMatches.delete(current.id);
         // Passe en fin manuelle pour éviter que la condition de fin se retrigger immédiatement
-        m.endOverride = { type: 'manual' };
+        current.endOverride = { type: 'manual' };
         scheduleSave();
         render();
       }
@@ -1524,7 +1541,7 @@ function parseScore(raw) {
 function submitRound(matchId, n, host, allowBlanks = false) {
   const lock = state.db.locks?.[matchId]?.[n];
   if (!lock || lock.deviceId !== DEVICE_ID || new Date(lock.expiresAt).getTime() <= Date.now()) {
-    alert('Le verrou de saisie a expiré. Reprends la saisie de la manche.');
+    tell({ title: 'La saisie a expiré', text: 'Reprends la saisie de la manche ' + n + '.' });
     render();
     return;
   }
@@ -1542,8 +1559,13 @@ function submitRound(matchId, n, host, allowBlanks = false) {
     const warning = host.querySelector('.entry-warn');
     warning.hidden = false;
     warning.replaceChildren('Un champ vide ne compte pas comme un zéro. ',
-      el('button', { type: 'button', onclick: () => {
-        if (confirm('Enregistrer cette manche sans les scores manquants ?')) submitRound(matchId, n, host, true);
+      el('button', { type: 'button', onclick: async () => {
+        const missing = [...host.querySelectorAll('input[data-pid]')].filter(input => !input.value.trim())
+          .map(input => state.db.players.find(p => p.id === input.dataset.pid)?.name || '?');
+        if (!await ask({ title: 'Enregistrer quand même ?', text: 'Il manque le score de ' + listNames(missing) + '.', action: 'Enregistrer' })) return;
+        // Une synchronisation a pu reconstruire le formulaire ; render() y a recopié le brouillon.
+        const form = $('.entering #m-entry');
+        if (form?.dataset.round === String(n) && state.currentMatchId === matchId) submitRound(matchId, n, form, true);
       } }, 'Ignorer les cases vides'));
     if (!allowBlanks) {
       blanks.forEach(input => { input.classList.add('warn-empty'); fx.shake(input); });
@@ -1620,6 +1642,27 @@ function releaseLock(matchId, n) {
   }
 }
 
+async function confirmEnd(matchId) {
+  const read = () => {
+    const m = matchById(matchId);
+    return { m, game: m && state.db.games.find(g => g.id === m.gameId) };
+  };
+  const { m, game } = read();
+  const winners = stats.winnersOfMatch(m, game).map(id => state.db.players.find(p => p.id === id));
+  const points = stats.totalsOfMatch(m)[winners[0]?.id];
+  const names = listNames(winners.map(p => p?.name || '?'));
+  if (!await ask({
+    title: 'Terminer la partie ?',
+    text: !winners.length ? 'Le classement sera enregistré.' :
+      names + (winners.length > 1 ? ' finissent à égalité avec ' : ' l’emporte avec ') + points + ' pts.',
+    picture: winners.length ? el('span', { class: 'faces' }, ...winners.slice(0, 4).map(p => portrait(p, { size: 60, mood: 'happy', crowned: true }))) : null,
+    action: 'Terminer', cancel: 'Continuer',
+  })) return;
+  const now = read();
+  if (now.m?.status === 'ongoing' && now.game && now.m.rounds.length) endMatch(now.m, now.game);
+  else render();
+}
+
 function endMatch(m, game, auto = false) {
   m.status = 'finished';
   m.endedAt = new Date().toISOString();
@@ -1652,18 +1695,24 @@ function renderPlayers(screen) {
       } }, face(p));
     row.append(cycle, el('span', { class: 'nm' }, p.name));
     row.appendChild(el('button', {
-      onclick: () => {
-        const newName = prompt('Nouveau nom', p.name);
-        if (newName && newName.trim()) { p.name = newName.trim(); scheduleSave(); render(); }
+      onclick: async () => {
+        const name = (await askText({ title: 'Renommer ' + p.name, label: 'Nouveau nom', value: p.name,
+          picture: face(p, 60), action: 'Enregistrer' }))?.trim();
+        const current = state.db.players.find(x => x.id === p.id);
+        if (!name || !current || name === current.name) return;
+        current.name = name;
+        scheduleSave(); render();
       }
     }, 'Renommer'));
     // Allow delete only if never played
-    const used = state.db.matches.some(m => m.playerIds.includes(p.id)) || trashEntries().some(r => r.match.playerIds.includes(p.id));
-    if (!used) {
+    const isUsed = () => state.db.matches.some(m => m.playerIds.includes(p.id)) || trashEntries().some(r => r.match.playerIds.includes(p.id));
+    if (!isUsed()) {
       row.appendChild(el('button', {
         class: 'danger',
-        onclick: () => {
-          if (!confirm('Supprimer ' + p.name + ' ?')) return;
+        onclick: async () => {
+          if (!await ask({ title: 'Supprimer ' + p.name + ' ?', text: 'Ce joueur n’a encore participé à aucune partie.',
+            picture: face(p, 60, 'sad'), action: 'Supprimer', danger: true })) return;
+          if (isUsed()) { render(); return; }
           state.db.players = state.db.players.filter(x => x.id !== p.id);
           scheduleSave(); render();
         }
@@ -1808,7 +1857,7 @@ function renderGames(screen) {
     const desc = g.end.type === 'threshold' ? `seuil ${g.end.value}` :
                  g.end.type === 'rounds'    ? `${g.end.value} manches` : 'manuel';
     const usedCount = state.db.matches.filter(m => m.gameId === g.id).length;
-    const usedInTrash = trashEntries().some(r => r.match.gameId === g.id);
+    const isUsed = () => state.db.matches.some(m => m.gameId === g.id) || trashEntries().some(r => r.match.gameId === g.id);
     const row = el('div', { class: 'row' });
     row.append(ui.gameTile(state.db.games.indexOf(g)));
     row.appendChild(el('div', { class: 'nm' },
@@ -1818,11 +1867,13 @@ function renderGames(screen) {
     row.appendChild(el('button', {
       onclick: () => { renderGames._editingId = g.id; render(); }
     }, 'Modifier'));
-    if (usedCount === 0 && !usedInTrash) {
+    if (!isUsed()) {
       row.appendChild(el('button', {
         class: 'danger', title: 'Supprimer ce jeu',
-        onclick: () => {
-          if (!confirm(`Supprimer le jeu "${g.name}" ?`)) return;
+        onclick: async () => {
+          if (!await ask({ title: 'Supprimer ' + g.name + ' ?', text: 'Aucune partie n’utilise ce jeu.',
+            picture: ui.gameTile(state.db.games.findIndex(x => x.id === g.id)), action: 'Supprimer', danger: true })) return;
+          if (isUsed()) { render(); return; }
           state.db.games = state.db.games.filter(x => x.id !== g.id);
           scheduleSave(); render();
         }
@@ -2176,8 +2227,9 @@ function renderTrash(host, games, players) {
       el('strong', { style: 'color:var(--warn);' }, days + ' jour(s) avant la purge'),
       el('div', {}, el('small', {}, 'Supprimée le ' + fmtDate(r.at))),
       el('progress', { max:30, value:days, style:'width:100%;accent-color:var(--accent);' })));
-    card.appendChild(el('div', { class: 'form-actions' }, el('button', { class: 'primary', onclick: () => {
-      if (confirm('Restaurer cette partie ?')) restoreMatch(m.id);
+    card.appendChild(el('div', { class: 'form-actions' }, el('button', { class: 'primary', onclick: async () => {
+      if (await ask({ title: 'Restaurer cette partie ?', text: 'Elle retrouvera sa place dans tes parties et dans le palmarès.',
+        picture: ui.gameTile(state.db.games.findIndex(g => g.id === m.gameId)), action: 'Restaurer' })) restoreMatch(m.id);
     } }, 'Restaurer'),
     el('button', { class: 'danger', onclick: () => purgeMatch(m.id) }, 'Supprimer définitivement')));
     host.appendChild(card);
@@ -2367,11 +2419,11 @@ function showReleaseUpdate(version) {
   const button = el('button', { class: 'primary', style: 'min-height:32px;padding:4px 12px;font-size:13px;',
     onclick: async () => {
       if (state.currentScreen === 'match' || state.currentScreen === 'newMatch') {
-        alert('Reviens à la liste des parties avant de mettre à jour.');
+        showToast('Reviens à la liste des parties avant de mettre à jour.', 3000);
         return;
       }
       if (state.pendingSave || state.saving || saveTimer || state.saveQueued || document.querySelector('#syncbar')?.classList.contains('error')) {
-        alert('Attends que la synchronisation soit terminée avant de mettre à jour.');
+        showToast('Attends la fin de la synchronisation avant de mettre à jour.', 3000);
         return;
       }
       button.disabled = true;
