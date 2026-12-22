@@ -2,6 +2,16 @@
 
 Web app de scores de jeux de société, synchronisée via Google Drive. Stateless côté serveur — un seul fichier JSON dans ton Drive sert de base de données partagée.
 
+## Version 2.1.0
+
+- **Visages** : ils réagissent aux scores pendant la saisie, le meneur porte une couronne. Huit avatars au choix.
+- **Classement animé** : après chaque manche, les totaux défilent puis les lignes changent de place, y compris quand la saisie vient d’un autre appareil.
+- **Fin de partie** : podium et confettis. Touche le visage du vainqueur pour en relancer.
+- **Qui commence ?** : tirage au sort du premier joueur, avant la première manche. Il n’est pas enregistré.
+- **Réglages → Animations** coupe tous les mouvements sur l’appareil. Le réglage système « Réduire les animations » est aussi respecté.
+
+Pour modifier les animations, lire d’abord l’en-tête de `fx.js` : il résume les règles tirées des blocages passés sur iOS.
+
 ## Version 2.0.0
 
 Sur l’écran de connexion, **Essayer sans compte** ouvre une table fictive privée et temporaire. Cette démo est effacée au rechargement. Elle ne modifie aucun fichier Drive. Le bouton **Créer une base de démonstration** proposé après connexion crée en revanche un fichier dans Drive.
@@ -14,6 +24,8 @@ Les bases existantes restent compatibles. Le champ facultatif `avatar` d’un jo
 - `style.css` — styles (mobile-first, dark/light auto)
 - `app.js` — logique applicative
 - `visuals.js` — illustrations, avatars et pictogrammes SVG
+- `fx.js` — animations et confettis
+- `fonts/` — police Bricolage Grotesque (licence OFL)
 - `drive.js` — OAuth Google + Drive API + Picker
 - `stats.js` — calculs de stats
 - `seed.json` — exemple fictif, sans données personnelles
@@ -40,7 +52,7 @@ Les bases existantes restent compatibles. Le champ facultatif `avatar` d’un jo
 ### 2. Déployer sur GitHub Pages
 
 1. Crée un repo GitHub public (ou privé avec Pages activé).
-2. Pousse les 6 fichiers (`index.html`, `style.css`, `app.js`, `drive.js`, `stats.js`, `seed.json`).
+2. Pousse tous les fichiers du dossier, y compris `fonts/`.
 3. Settings → Pages → Source : `main` branch / `/ (root)` → Save.
 4. Note l'URL générée (ex: `https://magnier-guillaume.github.io/scores-famille/`).
 5. Retourne sur Google Cloud Console → ton OAuth Client ID → ajoute cette URL exacte dans "Authorized JavaScript origins" (sans slash final) → Save.
