@@ -16,6 +16,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 
 <title>Scores Famille</title>
+<link rel="preload" href="fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <link rel="icon" href="icon-192.png">
 </head>
@@ -75,9 +76,8 @@
   <section class="new-match card">
     <h2>Nouvelle partie</h2>
     <div class="form-row">
-      <label>Jeu
-        <select id="nm-game"></select>
-      </label>
+      <span class="label" id="nm-game-label">Jeu</span>
+      <div id="nm-game" class="game-picker" role="group" aria-labelledby="nm-game-label"></div>
     </div>
     <div id="nm-game-config"></div>
     <div class="form-row">
@@ -191,7 +191,7 @@
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="https://apis.google.com/js/api.js" async defer></script>
 <script type="module">
-  const release = new URL(location.href).searchParams.get('_scores_release') || '2.0.1';
+  const release = new URL(location.href).searchParams.get('_scores_release') || '2.1.0';
   const stylesheet = document.querySelector('link[rel="stylesheet"][href="style.css"]');
   if (stylesheet) stylesheet.href = 'style.css?v=' + encodeURIComponent(release);
   import('./app.js?v=' + encodeURIComponent(release)).catch(error => {

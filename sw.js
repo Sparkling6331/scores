@@ -1,8 +1,9 @@
-const CACHE = 'scores-v8';
+const CACHE = 'scores-v9';
 const STATIC = [
   './icon-192.png',
   './icon-512.png',
   './icon-180.png',
+  './fonts/bricolage.woff2',
 ];
 
 self.addEventListener('install', e => {

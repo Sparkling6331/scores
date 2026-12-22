@@ -1,13 +1,14 @@
 // app.js — main controller for Scores Famille
-const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.0.1';
-const [drive, stats, ui] = await Promise.all([
+const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.1.0';
+const [drive, stats, ui, fx] = await Promise.all([
   import('./drive.js?v=' + encodeURIComponent(assetVersion)),
   import('./stats.js?v=' + encodeURIComponent(assetVersion)),
-  import('./visuals.js?v=' + encodeURIComponent(assetVersion))
+  import('./visuals.js?v=' + encodeURIComponent(assetVersion)),
+  import('./fx.js?v=' + encodeURIComponent(assetVersion))
 ]);
 
 // Application release number (independent of the database revision).
-const APP_VERSION = '2.0.1';
+const APP_VERSION = '2.1.0';
 document.querySelector('#topbar h1').prepend(ui.mark());
 
 // ---------- State ----------
@@ -201,29 +202,7 @@ function showToast(msg, duration = 1800) {
   }, duration);
 }
 
-// ---------- Confetti burst ----------
-// iPadOS se présente comme "MacIntel" avec écran tactile, d'où le second test
-const IS_IOS = /iP(hone|ad|od)/.test(navigator.userAgent)
-  || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const _celebratedMatches = new Set();
-function burstConfetti(container) {
-  // Désactivé sur iOS : même 8 particules animées dans un conteneur à gradient
-  // peuvent freezer le compositor GPU de WebKit iOS 27 beta au moment où la
-  // bannière gagnant apparaît. La bannière reste, seuls les confettis sautent.
-  if (IS_IOS) return;
-  const colors = ['#2563eb', '#dc2626', '#16a34a', '#d97706', '#9333ea', '#0891b2'];
-  for (let i = 0; i < 8; i++) {
-    const p = document.createElement('div');
-    p.className = 'confetti-particle';
-    p.style.left = (10 + Math.random() * 80) + '%';
-    p.style.top = (Math.random() * 20) + '%';
-    p.style.background = colors[i % colors.length];
-    p.style.animationDelay = (Math.random() * 0.25) + 's';
-    p.style.animationDuration = (0.4 + Math.random() * 0.25) + 's';
-    container.appendChild(p);
-  }
-  setTimeout(() => container.querySelectorAll('.confetti-particle').forEach(p => p.remove()), 900);
-}
 
 // ---------- DB merge (conflict resolution) ----------
 function mergeDbs(local, remote) {
@@ -604,10 +583,27 @@ function startDemo() {
   goto('home');
 }
 
-function face(p, size) {
-  return ui.avatar(p, state.db.players.indexOf(p), size);
+function face(p, size, mood) {
+  return ui.avatar(p, state.db.players.indexOf(p), size, mood);
+}
+// Visage avec couronne éventuelle : le meneur se repère d’un coup d’œil.
+function portrait(p, { size, mood, crowned = false } = {}) {
+  return el('span', { class: 'portrait' + (crowned ? ' crowned' : '') },
+    face(p, size, mood), crowned ? ui.crownIcon() : null);
+}
+const inkOf = p => ui.playerInk(p, state.db.players.indexOf(p));
+
+// Marches 1, 2, 3 dans l’ordre du DOM ; le CSS place le premier au centre.
+function podiumStage(entries, players) {
+  return el('ol', { class: 'stage' }, ...entries.map(({ pid, rank, value }, i) =>
+    el('li', { class: 'step-' + rank, style: `--slot:${i}; order:${[2, 1, 3][i] ?? i + 1}` },
+      el('div', { class: 'who' },
+        portrait(players[pid], { size: rank === 1 ? 62 : 46, mood: rank === 1 ? 'happy' : null, crowned: rank === 1 }),
+        el('strong', {}, players[pid]?.name || '?')),
+      el('div', { class: 'block' }, el('b', {}, String(rank)), el('span', {}, value)))));
 }
 
+let lastSlot = 0;
 function renderTopbar() {
   const u = drive.getUser();
   const ub = $('#userbox');
@@ -630,6 +626,10 @@ function renderTopbar() {
         }
         renderTopbar();
       } }, 'Couleur par défaut'),
+      el('label', {}, 'Animations ', el('input', {
+        type: 'checkbox', class: 'switch', checked: fx.animationsEnabled(),
+        onchange: e => { fx.setAnimations(e.target.checked); fx.pop(e.target); },
+      })),
       el('button', { onclick: () => {
         if (state.pendingSave || state.saving) return alert('Attends la fin de la synchronisation.');
         drive.signOut();
@@ -653,8 +653,18 @@ function renderTopbar() {
         class: active ? 'active' : '', 'aria-current': active ? 'page' : null,
         onclick: () => { haptic('light'); goto(id); },
       }, label);
-      if (bar.id === 'tabbar') button.prepend(el('span', { class: 'ico' }, ui.icon(icon)));
+      if (bar.id === 'tabbar') button.prepend(el('span', { class: 'ico ico-' + icon }, ui.icon(icon)));
       bar.append(button);
+    }
+    if (bar.id === 'tabbar') {
+      const slot = nav.findIndex(([id]) => id === section);
+      const pill = el('span', { class: 'pill', 'aria-hidden': 'true', style: `transform:translateX(${slot * 100}%)` });
+      bar.prepend(pill);
+      if (lastSlot !== slot) {
+        fx.animate(pill, [{ transform: `translateX(${lastSlot * 100}%)` }, { transform: `translateX(${slot * 100}%)` }], { duration: 440 });
+        bar.children[slot + 1]?.classList.add('arrived');
+      }
+      lastSlot = slot;
     }
   }
 }
@@ -677,9 +687,13 @@ function goto(screen, opts = {}) {
     // Hors match : poll toutes les 30s (assez pour détecter une partie démarrée par quelqu'un d'autre)
     try { drive.setPollInterval(30000); } catch (e) {}
   }
+  fx.stopConfetti();
+  const depth = { home: 0, history: 1, stats: 2, players: 3, games: 3.5, newMatch: 4, match: 5 };
+  const forward = depth[screen] >= (depth[state.currentScreen] ?? 0);
   state.currentScreen = screen;
   if (opts.matchId !== undefined) state.currentMatchId = opts.matchId;
   renderTopbar();
+  fx.enterScreen($('#screen'), forward ? 'right' : 'left');
   render();
   window.scrollTo(0, 0);
 }
@@ -725,8 +739,6 @@ function render() {
       el('button', { class: 'primary', onclick: () => goto('home') }, 'Retour à l\'accueil')
     ));
   }
-  // Anime le premier enfant du screen (élément fraîchement créé → pas besoin de reflow)
-  if (s.firstElementChild) s.firstElementChild.classList.add('screen-enter');
 }
 
 // ---------- Home ----------
@@ -757,6 +769,7 @@ function renderHome(screen) {
     const m = ongoing[0], game = games[m.gameId];
     const rule = endRuleOfMatch(m, game || { end: { type: 'manual' } });
     const step = (m.rounds.at(-1)?.n || 0) + 1;
+    const leading = game && m.rounds.length ? stats.winnersOfMatch(m, game) : [];
     const goal = rule.type === 'rounds' ? ' sur ' + rule.value :
       rule.type === 'threshold' ? ' · Seuil ' + rule.value : '';
     hero.append(
@@ -764,7 +777,7 @@ function renderHome(screen) {
       el('h2', {}, game?.name || 'Jeu inconnu'),
       el('div', { class: 'step' }, 'Manche ' + step + goal),
       el('div', { class: 'faces', title: m.playerIds.map(id => players[id]?.name).join(', ') },
-        ...m.playerIds.map(id => face(players[id], 34))),
+        ...m.playerIds.map(id => portrait(players[id], { size: 34, crowned: leading.includes(id), mood: leading.includes(id) ? 'happy' : null }))),
       el('button', { onclick: () => open(m) }, 'Reprendre', ui.icon('go'))
     );
   } else {
@@ -850,13 +863,24 @@ function renderNewMatch(screen) {
   }
   const v = tpl('tpl-new-match');
   screen.appendChild(v);
-  const gameSel = v.querySelector('#nm-game');
-  for (const g of state.db.games) {
-    const o = el('option', { value: g.id }, g.name);
-    if (g.id === state.newMatch.gameId) o.selected = true;
-    gameSel.appendChild(o);
-  }
-  gameSel.onchange = () => { state.newMatch.gameId = gameSel.value; renderGameConfig(); };
+  const picker = v.querySelector('#nm-game');
+  state.db.games.forEach((g, i) => {
+    const chosen = g.id === state.newMatch.gameId;
+    const b = el('button', { type: 'button', class: 'game-card' + (chosen ? ' on' : ''), 'aria-pressed': String(chosen),
+      onclick: () => {
+        haptic('light');
+        state.newMatch.gameId = g.id;
+        for (const other of picker.children) {
+          other.classList.toggle('on', other === b);
+          other.setAttribute('aria-pressed', String(other === b));
+        }
+        fx.animate(b.querySelector('.tile'), [{ transform: 'rotate(-200deg) scale(.7)' }, { transform: 'none' }], { duration: 520 });
+        renderGameConfig();
+      } }, ui.gameTile(i), el('span', {}, g.name));
+    picker.append(b);
+    // Une revanche peut porter sur un jeu hors de la zone visible du carrousel.
+    if (chosen && i > 2) requestAnimationFrame(() => { picker.scrollLeft = b.offsetLeft - 16; });
+  });
   function renderGameConfig() {
     const g = state.db.games.find(x => x.id === state.newMatch.gameId);
     const c = v.querySelector('#nm-game-config');
@@ -897,6 +921,17 @@ function renderNewMatch(screen) {
       playerCountHint.style.color = 'var(--good)';
     }
   };
+  // Le numéro rappelle l’ordre de la table, qui sera celui de la saisie.
+  function updateSeats() {
+    for (const chip of pls.children) {
+      const badge = chip.querySelector('.seat');
+      const place = state.newMatch.playerIds.indexOf(chip.dataset.pid) + 1;
+      const label = place ? String(place) : '';
+      if (badge.textContent === label) continue;
+      badge.textContent = label;
+      if (place) fx.pop(badge);
+    }
+  }
   for (const p of state.db.players) {
     const c = el('button', { class: 'chip', onclick: () => {
       haptic('light');
@@ -904,17 +939,24 @@ function renderNewMatch(screen) {
       if (i >= 0) state.newMatch.playerIds.splice(i, 1);
       else state.newMatch.playerIds.push(p.id);
       c.setAttribute('aria-pressed', String(c.classList.toggle('on')));
+      c.querySelector('.face').replaceWith(face(p, 32, i < 0 ? 'happy' : null));
+      if (i < 0) fx.hop(c.querySelector('.face'));
+      updateSeats();
       updatePlayerCountHint();
     }}, p.name);
-    if (state.newMatch.playerIds.includes(p.id)) c.classList.add('on');
-    c.prepend(face(p, 32));
-    c.setAttribute('aria-pressed', String(c.classList.contains('on')));
+    const picked = state.newMatch.playerIds.includes(p.id);
+    if (picked) c.classList.add('on');
+    c.prepend(face(p, 32, picked ? 'happy' : null));
+    c.append(el('span', { class: 'seat' }));
+    c.dataset.pid = p.id;
+    c.setAttribute('aria-pressed', String(picked));
     pls.appendChild(c);
   }
+  updateSeats();
   updatePlayerCountHint();
   v.querySelector('#nm-cancel').onclick = () => goto('home');
   v.querySelector('#nm-start').onclick = () => {
-    if (state.newMatch.playerIds.length < 2) { haptic('error'); return alert('Sélectionne au moins 2 joueurs.'); }
+    if (state.newMatch.playerIds.length < 2) { haptic('error'); fx.shake(pls); return alert('Sélectionne au moins 2 joueurs.'); }
     if (!state.newMatch.gameId) return alert('Choisis un jeu.');
     const game = state.db.games.find(g => g.id === state.newMatch.gameId);
     const m = {
@@ -1038,6 +1080,71 @@ function isFinished(m, game) {
   return false;
 }
 
+let shownTotals = null;
+
+// 1. le total défile à l’ancienne place ; 2. la ligne glisse vers la nouvelle.
+// Le décalage est en % de la hauteur de ligne : aucune mesure du layout.
+function revealRow(row, from, to, shift, rule) {
+  if (to == null) return;
+  fx.count(row.querySelector('.tot'), from, to);
+  if (from !== to) fx.animate(row.querySelector('.tot'), [
+    { transform: 'none' }, { transform: 'scale(1.22)', offset: .4 }, { transform: 'none' },
+  ], { duration: 700, easing: 'ease-out' });
+  const bar = row.querySelector('.prog i');
+  const clamp = v => Math.max(0, Math.min(rule.value, v));
+  if (bar && clamp(to) > 0) fx.animate(bar, [
+    { transform: `scaleX(${clamp(from) / clamp(to)})` }, { transform: 'none' },
+  ], { duration: 700, easing: fx.GLIDE });
+  if (shift) {
+    if (shift > 0) row.classList.add('climbing');
+    fx.animate(row, [{ transform: `translateY(${shift * 100}%)` }, { transform: 'none' }], { duration: 620, delay: 760 });
+  }
+  const crown = row.querySelector('.crown');
+  if (crown && shift) fx.animate(crown, [
+    { transform: 'translateY(-26px) rotate(-30deg)', opacity: 0 }, { transform: 'none', opacity: 1 },
+  ], { duration: 520, delay: 1300 });
+}
+
+// Tirage au sort du premier joueur : un projecteur saute de ligne en ligne et ralentit.
+function drawStarter(list, players, button) {
+  const rows = [...list.querySelectorAll('.pl')];
+  const winner = Math.floor(Math.random() * rows.length);
+  const hops = fx.calm() ? 0 : rows.length * 3 + winner;
+  button.disabled = true;
+  rows.forEach(row => row.classList.remove('spot', 'starts'));
+  const step = i => {
+    if (!list.isConnected) return;
+    rows.forEach((row, k) => row.classList.toggle('spot', k === i % rows.length));
+    if (i < hops) { haptic('light'); setTimeout(step, 55 + 240 * (i / hops) ** 3, i + 1); return; }
+    const row = rows[winner];
+    rows.forEach(other => other.classList.remove('spot'));
+    row.classList.add('starts');
+    fx.hop(row.querySelector('.portrait'), { iterations: 2 });
+    haptic('success');
+    showToast((players[row.dataset.pid]?.name || '?') + ' commence !', 2600);
+    button.disabled = false;
+  };
+  step(fx.calm() ? winner : 0);
+}
+
+// Une phrase après chaque manche, choisie selon ce qui vient de se passer.
+function roundComment(m, game, n, leadersBefore, corrected) {
+  if (corrected) return 'Manche ' + n + ' corrigée';
+  const name = id => state.db.players.find(p => p.id === id)?.name || '?';
+  const leaders = stats.winnersOfMatch(m, game);
+  const rule = endRuleOfMatch(m, game);
+  if (leaders.length === 1 && !leadersBefore.includes(leaders[0])) {
+    return name(leaders[0]) + (leadersBefore.length ? ' prend la tête !' : ' démarre en tête !');
+  }
+  if (leaders.length === 1 && leadersBefore.length > 1) return name(leaders[0]) + ' se détache !';
+  if (rule.type === 'threshold') {
+    const [id, total] = Object.entries(stats.totalsOfMatch(m)).sort((a, b) => b[1] - a[1])[0];
+    if (total >= rule.value * .8) return name(id) + ' est à ' + Number((rule.value - total).toFixed(8)) + ' pts du seuil';
+  }
+  if (rule.type === 'rounds' && rule.value - m.rounds.length === 1) return 'Dernière manche !';
+  return 'Manche ' + n + ' enregistrée';
+}
+
 function renderMatch(screen) {
   drive.setPollInterval(5000); // check remote changes every 5 seconds during play
   const m = state.db.matches.find(x => x.id === state.currentMatchId);
@@ -1093,6 +1200,12 @@ function renderMatch(screen) {
     return game.scoreDir === 'low' ? Math.min(...vals) : Math.max(...vals);
   })();
   const totalsEl = v.querySelector('#m-totals');
+  // Derniers totaux affichés pour cette partie : s’ils ont changé (saisie ici ou
+  // sur un autre appareil), les points défilent puis les lignes changent de place.
+  const entryLock = state.db.locks?.[m.id]?.[entryN];
+  const entering = m.status === 'ongoing' && entryLock?.deviceId === DEVICE_ID && new Date(entryLock.expiresAt).getTime() > Date.now();
+  const before = !entering && shownTotals?.id === m.id &&
+    m.playerIds.some(id => (shownTotals.totals[id] ?? 0) !== (totals[id] ?? 0)) ? shownTotals : null;
   // Classement : meilleur score en premier selon le sens du jeu (bas ou haut gagne).
   // Avant le premier tour, tous à 0 → sort stable conserve l'ordre d'origine.
   const rankedPids = [...m.playerIds].sort((a, b) => {
@@ -1100,6 +1213,9 @@ function renderMatch(screen) {
     const ta = totals[a], tb = totals[b];
     return game.scoreDir === 'low' ? ta - tb : tb - ta;
   });
+  if (!entering) shownTotals = { id: m.id, totals, order: rankedPids };
+  const scored = m.playerIds.map(p => totals[p]).filter(t => t != null);
+  const trailing = scored.length > 1 ? (game.scoreDir === 'low' ? Math.max(...scored) : Math.min(...scored)) : null;
   let prevScore = null, prevRank = 0;
   rankedPids.forEach((pid, i) => {
     const t = totals[pid] ?? (m.rounds.length ? null : 0);
@@ -1107,12 +1223,16 @@ function renderMatch(screen) {
     const rank = (t === prevScore) ? prevRank : i + 1;
     prevScore = t; prevRank = rank;
     const isLead = totals[pid] != null && totals[pid] === leader && m.rounds.length > 0;
+    const near = m.status === 'ongoing' && game.scoreDir === 'low' && rule.type === 'threshold' && t >= rule.value * .8;
+    const mood = isLead ? 'happy' : near ? 'worried' : t != null && t === trailing && trailing !== leader ? 'sad' : null;
     const title = el('div', { class: 'nm' }, players[pid]?.name || '?');
     const d = el('div', { class: 'pl' },
       el('small', { class: 'rank' }, m.rounds.length && t != null ? String(rank) : '–'),
-      face(players[pid]), title, el('div', { class: 'tot' }, t == null ? '–' : String(t))
+      portrait(players[pid], { mood, crowned: isLead }), title, el('div', { class: 'tot' }, t == null ? '–' : String(t))
     );
-    if (isLead) title.append(el('span', { class: 'leader' }, 'En tête'));
+    d.dataset.pid = pid;
+    d.style.setProperty('--ink', inkOf(players[pid]));
+    if (isLead) title.append(el('span', { class: 'leader' }, m.status === 'finished' ? 'Victoire' : 'En tête'));
     if (isLead) d.classList.add('lead');
     if (rule.type === 'threshold' && t >= rule.value) d.classList.add('threshold-reached');
     if (rule.type === 'threshold' && rule.value > 0) {
@@ -1137,7 +1257,12 @@ function renderMatch(screen) {
       });
     }
     totalsEl.appendChild(d);
+    if (before) revealRow(d, before.totals[pid] ?? 0, t, before.order.indexOf(pid) - i, rule);
   });
+  if (m.status === 'ongoing' && !m.rounds.length) {
+    totalsEl.after(el('button', { class: 'starter', onclick: e => drawStarter(totalsEl, players, e.currentTarget) },
+      ui.icon('again'), 'Qui commence ?'));
+  }
 
   // Rounds table
   const re = v.querySelector('#m-rounds');
@@ -1174,10 +1299,10 @@ function renderMatch(screen) {
   re.appendChild(table);
   if (m.rounds.length > 1) {
     const details = el('details', { class: 'card trend' }, el('summary', {}, 'Évolution des scores'));
+    const inks = ui.distinctInks(m.playerIds.map(id => inkOf(players[id])));
     const series = m.playerIds.map((id, i) => {
       let total = 0;
-      const palette = ['#20987b', '#a16ae2', '#e77b42', '#438ade', '#d65792', '#b69f26'];
-      return { name: players[id]?.name || '?', color: palette[i % palette.length],
+      return { name: players[id]?.name || '?', color: inks[i],
         points: m.rounds.map(r => total += Number(r.scores[id] ?? 0)) };
     });
     let min = 0, max = 0;
@@ -1196,6 +1321,7 @@ function renderMatch(screen) {
       curve.setAttribute('points', line.points.map((value, i) =>
         (6 + i * 308 / (line.points.length - 1)) + ',' + (110 - 102 * (value - min) / (max - min || 1))).join(' '));
       curve.setAttribute('stroke', line.color);
+      curve.setAttribute('pathLength', '1');
       chart.append(curve);
       legend.append(el('small', {}, el('b', { style: 'color:' + line.color }, '● '), line.name));
     }
@@ -1210,8 +1336,23 @@ function renderMatch(screen) {
     wb.innerHTML = '';
     const wins = stats.winnersOfMatch(m, game);
     const names = wins.map(p => players[p]?.name).join(' & ');
-    wb.append(el('div', { class: 'eyebrow' }, wins.length > 1 ? 'Ex æquo' : 'Résultat final'),
-      el('h2', {}, wins.length ? names + ' · ' + totals[wins[0]] + ' pts' : 'Aucun score'));
+    // Vraie fin de partie, ici ou sur un autre appareil ; pas une consultation de l’historique.
+    const fresh = !_celebratedMatches.has(m.id) && Date.now() - Date.parse(m.endedAt) < 120000;
+    wb.append(el('div', { class: 'eyebrow' }, 'Résultat final'),
+      el('h2', {}, !wins.length ? 'Aucun score' : wins.length > 1 ? names + ' à égalité !' : names + ' gagne !'));
+    if (wins.length) {
+      const chasers = rankedPids.filter(id => totals[id] != null && !wins.includes(id));
+      const gap = chasers.length ? Number(Math.abs(totals[chasers[0]] - totals[wins[0]]).toFixed(8)) : 0;
+      wb.append(el('p', {}, totals[wins[0]] + ' pts' + (gap ? ' · ' + gap + ' d’écart avec ' + (players[chasers[0]]?.name || '?') : '')));
+      const ranks = rankedPids.filter(id => totals[id] != null).slice(0, 3)
+        .map((pid, i, list) => ({ pid, value: totals[pid] + ' pts',
+          rank: list.findIndex(id => totals[id] === totals[pid]) + 1 }));
+      const stage = podiumStage(ranks, players);
+      if (fresh) stage.classList.add('rise');
+      wb.append(stage);
+      const champion = stage.querySelector('.step-1 .portrait');
+      champion.onclick = () => { haptic('light'); fx.hop(champion); fx.confetti(); };
+    }
     const bannerActions = el('div', { style: 'display:flex; gap:8px; justify-content:center; margin-top:12px; flex-wrap:wrap;' });
     bannerActions.appendChild(el('button', {
       onclick: () => duplicateMatch(m),
@@ -1232,6 +1373,7 @@ function renderMatch(screen) {
         m.status = 'ongoing';
         delete m.endedAt;
         delete m.winnerIds;
+        _celebratedMatches.delete(m.id);
         // Passe en fin manuelle pour éviter que la condition de fin se retrigger immédiatement
         m.endOverride = { type: 'manual' };
         scheduleSave();
@@ -1241,10 +1383,12 @@ function renderMatch(screen) {
     wb.appendChild(bannerActions);
     v.querySelector('#m-end-manual').hidden = true;
     v.querySelector('#m-entry').innerHTML = '';
-    if (!_celebratedMatches.has(m.id)) {
+    if (fresh && wins.length) {
       _celebratedMatches.add(m.id);
       haptic('success');
-      setTimeout(() => burstConfetti(wb), 150);
+      setTimeout(() => {
+        if (state.currentScreen === 'match' && state.currentMatchId === m.id) fx.confetti();
+      }, 1150);
     }
     return;
   }
@@ -1299,17 +1443,39 @@ function renderEntry(host, m, game, n, players, prefill = null) {
     e.preventDefault();
     submitRound(m.id, n, host);
   } });
-  const cancel = () => { releaseLock(m.id, n); render(); window.scrollTo(0, 0); };
+  const cancel = () => { releaseLock(m.id, n); fx.enterScreen($('#screen'), 'left'); render(); window.scrollTo(0, 0); };
   host.append(el('div', { class: 'section-title' },
     el('h2', {}, (prefill ? 'Corriger la manche ' : 'Manche ') + n),
     el('button', { onclick: cancel }, 'Annuler')),
     el('p', {}, game.name + ' · Dans l’ordre de la table'), form);
-  const inputs = [];
+  const inputs = [], avatars = [];
+  // Les visages réagissent dès que deux scores sont comparables.
+  const react = () => {
+    const values = inputs.map(input => parseScore(input.value));
+    const known = values.filter(Number.isFinite);
+    const [low, high] = [Math.min(...known), Math.max(...known)];
+    const [best, worst] = game.scoreDir === 'low' ? [low, high] : [high, low];
+    values.forEach((value, i) => {
+      const mood = known.length < 2 || low === high || !Number.isFinite(value) ? '' :
+        value === best ? 'happy' : value === worst ? 'sad' : '';
+      if (avatars[i].dataset.mood === mood) return;
+      avatars[i].dataset.mood = mood;
+      avatars[i].replaceChildren(face(players[m.playerIds[i]], undefined, mood || null));
+      if (mood === 'happy') fx.hop(avatars[i]); else if (mood === 'sad') fx.shake(avatars[i]); else fx.pop(avatars[i]);
+    });
+    const submit = form.querySelector('#submit-round');
+    const complete = known.length === inputs.length;
+    if (submit && complete && !submit.classList.contains('ready')) fx.pop(submit, { duration: 320 });
+    submit?.classList.toggle('ready', complete);
+  };
   for (const [i, pid] of m.playerIds.entries()) {
     const player = players[pid];
     const label = player?.name || '?';
     const base = (totals[pid] ?? 0) - (prefill?.[pid] ?? 0);
     const preview = el('small');
+    const avatarBox = portrait(player);
+    avatarBox.dataset.mood = '';
+    avatars.push(avatarBox);
     const input = el('input', {
       id: 'score-' + i, type: 'text', inputmode: 'decimal', autocomplete: 'off',
       enterkeyhint: i === m.playerIds.length - 1 ? 'done' : 'next',
@@ -1328,21 +1494,23 @@ function renderEntry(host, m, game, n, players, prefill = null) {
       warning.hidden = true;
       const score = parseScore(input.value);
       preview.textContent = base + (Number.isFinite(score) ? ' → ' + Number((base + score).toFixed(8)) : '') + ' pts';
+      if (inputs.length === m.playerIds.length) react();
     };
-    input.oninput();
     const sign = el('button', {
       type: 'button', class: 'sign-toggle', 'aria-label': 'Inverser le signe de ' + label,
       onclick: () => {
         input.value = input.value.startsWith('-') ? input.value.slice(1) : '-' + input.value;
         input.oninput();
         input.focus();
+        fx.animate(sign.firstElementChild, [{ transform: 'rotate(-180deg)' }, { transform: 'none' }], { duration: 360 });
       },
-    }, '±');
-    form.append(el('div', { class: 'entry-row' }, face(player),
+    }, el('span', {}, '±'));
+    form.append(el('div', { class: 'entry-row' }, avatarBox,
       el('label', { for: input.id }, label, preview), sign, input));
   }
   form.append(warning, el('div', { class: 'form-actions' },
     el('button', { id: 'submit-round', type: 'submit', class: 'primary' }, ui.icon('check'), 'Valider la manche')));
+  inputs.forEach(input => input.oninput());
   if (!window.navigator.standalone) setTimeout(() => {
     if (!host.contains(document.activeElement)) inputs[0]?.focus({ preventScroll: true });
   }, 50);
@@ -1378,7 +1546,8 @@ function submitRound(matchId, n, host, allowBlanks = false) {
         if (confirm('Enregistrer cette manche sans les scores manquants ?')) submitRound(matchId, n, host, true);
       } }, 'Ignorer les cases vides'));
     if (!allowBlanks) {
-      blanks.forEach(input => input.classList.add('warn-empty'));
+      blanks.forEach(input => { input.classList.add('warn-empty'); fx.shake(input); });
+      haptic('error');
       blanks[0].focus();
       return;
     }
@@ -1387,11 +1556,15 @@ function submitRound(matchId, n, host, allowBlanks = false) {
     const warning = host.querySelector('.entry-warn');
     warning.textContent = 'Indique un score pour chacun, même si c’est 0.';
     warning.hidden = false;
+    invalid.forEach(fx.shake);
+    haptic('error');
     invalid[0].focus();
     return;
   }
   const m = state.db.matches.find(x => x.id === matchId);
   if (!m || m.status !== 'ongoing') return;
+  const game = state.db.games.find(g => g.id === m.gameId);
+  const leadersBefore = m.rounds.length ? stats.winnersOfMatch(m, game) : [];
   // Upsert round by n
   const existing = m.rounds.find(r => r.n === n);
   const newRound = { n, scores, at: new Date().toISOString(), by: DEVICE_ID };
@@ -1405,8 +1578,9 @@ function submitRound(matchId, n, host, allowBlanks = false) {
   if (document.activeElement && document.activeElement !== document.body) {
     document.activeElement.blur();
   }
-  showToast('Manche ' + n + ' enregistrée');
   render();
+  // En fin de partie, le podium parle de lui-même.
+  if (m.status === 'ongoing') showToast(roundComment(m, game, n, leadersBefore, !!existing), 2400);
   window.scrollTo(0, 0);
 }
 
@@ -1432,6 +1606,7 @@ function claimLock(matchId, n) {
     lk.expiresAt = new Date(lastLockActivity + LOCK_TTL_MS).toISOString();
     scheduleSave();
   }, LOCK_REFRESH_MS);
+  fx.enterScreen($('#screen'), 'up');
   render();
   window.scrollTo(0, 0);
 }
@@ -1470,8 +1645,9 @@ function renderPlayers(screen) {
     const row = el('div', { class: 'row' });
     const cycle = el('button', { class: 'avatar', title: 'Changer l’avatar de ' + p.name,
       onclick: () => {
-        p.avatar = ((p.avatar ?? state.db.players.indexOf(p)) + 1) % 4;
+        p.avatar = ((p.avatar ?? state.db.players.indexOf(p)) + 1) % ui.LOOKS;
         cycle.replaceChildren(face(p));
+        fx.animate(cycle.firstElementChild, [{ transform: 'rotate(-140deg) scale(.5)' }, { transform: 'none' }], { duration: 480 });
         scheduleSave();
       } }, face(p));
     row.append(cycle, el('span', { class: 'nm' }, p.name));
@@ -1765,9 +1941,12 @@ function drawStats(host, filt) {
   const totalMatches = matches.length;
   const totalRounds = matches.reduce((s, m) => s + m.rounds.length, 0);
   const kpiCard = el('div', { class: 'kpis' },
-    el('div', { class: 'kpi' }, el('div', { class: 'v' }, String(totalMatches)), el('div', { class: 'l' }, 'Parties')),
-    el('div', { class: 'kpi' }, el('div', { class: 'v' }, String(totalRounds)), el('div', { class: 'l' }, 'Manches')),
-    el('div', { class: 'kpi' }, el('div', { class: 'v' }, String(Object.keys(kpis).length)), el('div', { class: 'l' }, 'Joueurs actifs')),
+    ...[[totalMatches, 'Parties'], [totalRounds, 'Manches'], [Object.keys(kpis).length, 'Joueurs actifs']].map(([value, label]) => {
+      const number = el('div', { class: 'v' }, String(value));
+      // Après l’insertion : le compteur s’arrête si son élément n’est pas dans la page.
+      queueMicrotask(() => fx.count(number, 0, value, { duration: 800 }));
+      return el('div', { class: 'kpi' }, number, el('div', { class: 'l' }, label));
+    }),
   );
   host.appendChild(kpiCard);
 
@@ -1776,12 +1955,12 @@ function drawStats(host, filt) {
   const leaders = rows.filter(r => r.wins).sort((a,b) => b.wins - a.wins || b.winRate - a.winRate);
   if (leaders.length) {
     const podium = el('div', { class: 'podium card' }, el('h3', {}, 'Victoires'));
-    for (const r of leaders.slice(0, 3)) {
-      podium.append(el('div', { class: 'row' }, face(players[r.pid], 32),
-        el('span', { class: 'nm' }, players[r.pid]?.name || '?',
-          el('span', { class: 'meter' }, el('i', { style: 'width:' + 100*r.wins/leaders[0].wins + '%' }))),
-        el('strong', {}, String(r.wins))));
-    }
+    const same = (x, y) => x.wins === y.wins && x.winRate === y.winRate;
+    const stage = podiumStage(leaders.slice(0, 3).map((r, i, list) => ({
+      pid: r.pid, value: r.wins + (r.wins > 1 ? ' victoires' : ' victoire'), rank: list.findIndex(x => same(x, r)) + 1,
+    })), players);
+    stage.classList.add('rise');
+    podium.append(stage);
     host.append(podium);
   }
   rows.sort((a, b) => b.winRate - a.winRate || b.wins - a.wins);
@@ -1843,14 +2022,14 @@ function drawStats(host, filt) {
         if (p.won) wins++;
         days.set(day, { date: day, rate: 100 * wins / played, wins, played });
       }
-      return { name: players[r.pid]?.name || '?', points: [...days.values()].sort((a,b) => a.date-b.date) };
+      return { name: players[r.pid]?.name || '?', ink: inkOf(players[r.pid]), points: [...days.values()].sort((a,b) => a.date-b.date) };
     });
     host.appendChild(el('div', { class: 'card' }, el('h3', {}, 'Évolution du taux de victoire (top 3)'), subtitle, drawEvoSvg(series)));
   }
 }
 
 function drawEvoSvg(series) {
-  const COLORS = ['#2563eb', '#dc2626', '#16a34a'];
+  const COLORS = ui.distinctInks(series.map(s => s.ink));
   const W = 340, H = 230, L = 42, R = 12, T = 14, B = 32;
   const allPts = series.flatMap(s => s.points);
   if (!allPts.length) return el('div', {}, 'Pas de données.');
@@ -1883,7 +2062,7 @@ function drawEvoSvg(series) {
     if (!s.points.length) return;
     const color = COLORS[i % COLORS.length];
     const d = s.points.map((p,j)=>(j?'L':'M')+' '+x(p.date)+' '+y(p.rate)).join(' ');
-    svg.appendChild(node('path',{d,stroke:color,fill:'none','stroke-width':2}));
+    svg.appendChild(node('path',{d,stroke:color,fill:'none','stroke-width':2,pathLength:1}));
     for (const p of s.points) {
       const c = node('circle',{cx:x(p.date),cy:y(p.rate),r:2.5,fill:color,class:'pt'});
       c.appendChild(node('title',{},s.name+' : '+p.rate.toFixed(1)+' % ('+p.wins+'/'+p.played+')'));
