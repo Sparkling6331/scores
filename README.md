@@ -2,6 +2,11 @@
 
 Web app de scores de jeux de société, synchronisée via Google Drive. Stateless côté serveur — un seul fichier JSON dans ton Drive sert de base de données partagée.
 
+## Version 2.10.2
+
+- Tous les liens suivent la langue : « Ouvrir l’app » sur une page publique ouvre l’app dans la langue de la page (`/scores/?lang=de`).
+- La description d’installation, la base d’exemple et le sélecteur de fichiers Google sont aussi traduits.
+
 ## Version 2.10.1
 
 - Les pages de présentation, de confidentialité et de conditions existent dans les six langues, et l’app ouvre celles de la langue affichée.

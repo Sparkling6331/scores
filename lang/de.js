@@ -386,5 +386,9 @@ export default {
   "90 derniers jours": "Letzte 90 Tage",
   "1 an": "1 Jahr",
   "Retour aux parties": "Zurück zu den Partien",
-  "Nouveau joueur": "Neuer Spieler"
+  "Nouveau joueur": "Neuer Spieler",
+  "Joueur démo A": "Demospieler A",
+  "Joueur démo B": "Demospieler B",
+  "Jeu de démonstration": "Demospiel",
+  "Tracker de scores pour jeux de société, synchronisé via Google Drive": "Punktezähler für Gesellschaftsspiele, mit Google Drive synchronisiert",
 };

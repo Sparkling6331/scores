@@ -12,6 +12,16 @@ const known = code => Object.hasOwn(LANGS, code ?? '');
 const wanted = navigator.languages?.length ? navigator.languages : [navigator.language || 'fr'];
 const base = tag => tag.slice(0, 2).toLowerCase();
 
+// Une page publique ouvre l'app dans sa langue : /scores/?lang=de
+const asked = new URL(location.href).searchParams.get('lang');
+if (asked !== null) {
+  if (asked === (wanted.map(base).find(known) || 'en')) localStorage.removeItem(KEY);
+  else if (known(asked)) localStorage.setItem(KEY, asked);
+  const url = new URL(location.href);
+  url.searchParams.delete('lang');
+  history.replaceState(history.state, '', url);
+}
+
 export const chosen = known(localStorage.getItem(KEY)) ? localStorage.getItem(KEY) : '';
 export const lang = chosen || wanted.map(base).find(known) || 'en';
 /** Pour les dates et les nombres : la région de l'appareil quand elle correspond à la langue. */

@@ -1,5 +1,5 @@
 // app.js — main controller for Scores Famille
-const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.10.1';
+const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.10.2';
 const { T, LANGS, lang, chosen, locale, setLang, translatePage } = await import('./i18n.js?v=' + encodeURIComponent(assetVersion));
 const [drive, stats, ui, fx, { createPanels }, { createGuide }] = await Promise.all([
   import('./drive.js?v=' + encodeURIComponent(assetVersion)),
@@ -11,8 +11,12 @@ const [drive, stats, ui, fx, { createPanels }, { createGuide }] = await Promise.
 ]);
 
 // Application release number (independent of the database revision).
-const APP_VERSION = '2.10.1';
+const APP_VERSION = '2.10.2';
 translatePage(document.body);
+if (lang !== 'fr') {
+  document.querySelector('link[rel=manifest]').href = `manifest-${lang}.json`;
+  document.querySelector('meta[name=description]').content = T('Tracker de scores pour jeux de société, synchronisé via Google Drive');
+}
 document.querySelector('#topbar h1').prepend(ui.mark());
 
 // ---------- State ----------
@@ -614,7 +618,10 @@ async function afterSignIn(welcomeEl) {
     setup.querySelector('#btn-create-db-seed').onclick = () => createNewDb(async () => {
       const res = await fetch('./seed.json?v=' + encodeURIComponent(assetVersion), { cache: 'no-store' });
       if (!res.ok) throw new Error(T('Exemple de démonstration indisponible.'));
-      return readScoresImport(await res.text());
+      const seed = JSON.parse(await res.text());
+      const names = { 'Joueur démo A': T('Joueur démo A'), 'Joueur démo B': T('Joueur démo B'), 'Jeu de démonstration': T('Jeu de démonstration') };
+      for (const row of [...seed.players, ...seed.games]) row.name = names[row.name] ?? row.name;
+      return readScoresImport(JSON.stringify(seed));
     });
     welcomeEl.querySelector('#btn-pick-db').onclick = async () => {
       try {

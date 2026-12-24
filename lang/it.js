@@ -386,5 +386,9 @@ export default {
   "90 derniers jours": "Ultimi 90 giorni",
   "1 an": "1 anno",
   "Retour aux parties": "Torna alle partite",
-  "Nouveau joueur": "Nuovo giocatore"
+  "Nouveau joueur": "Nuovo giocatore",
+  "Joueur démo A": "Giocatore demo A",
+  "Joueur démo B": "Giocatore demo B",
+  "Jeu de démonstration": "Gioco dimostrativo",
+  "Tracker de scores pour jeux de société, synchronisé via Google Drive": "Segnapunti per giochi da tavolo, sincronizzato con Google Drive",
 };
