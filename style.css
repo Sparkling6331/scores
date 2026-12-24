@@ -125,6 +125,8 @@ label { display: block; font-size: 13px; font-weight: 600; color: var(--muted); 
   display: flex; align-items: center; gap: 8px; padding-bottom: 6px;
 }
 .language { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.pages { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.pages a { padding: 8px 0; color: inherit; }
 .language select { width: auto; min-width: 0; max-width: 62%; }
 #userbox button { font-size: 12px; padding: 5px 10px; min-height: 32px; border-radius: 999px; }
 #syncbar {
@@ -436,7 +438,8 @@ input.warn-empty { border-color: var(--warn) !important; outline: 2px solid var(
 #syncbar.warn { color: var(--warn); }
 #userbox details { position: relative; }
 #userbox summary { padding: 8px 12px; border-radius: 22px; border: 1px solid var(--border); cursor: pointer; }
-.settings { position: absolute; top: calc(100% + 6px); right: 0; width: min(250px, 90vw); display: grid; gap: 12px; overflow-wrap: anywhere; }
+.settings { position: absolute; top: calc(100% + 6px); right: 0; width: min(250px, 90vw); display: grid; gap: 12px; overflow-wrap: anywhere;
+  max-height: calc(100dvh - 155px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; }
 .settings label { display: flex; justify-content: space-between; align-items: center; }
 .collection-tabs { display: flex; gap: 8px; margin-bottom: 14px; }
 .collection-tabs button { flex: 1; }
