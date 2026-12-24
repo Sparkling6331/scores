@@ -386,5 +386,9 @@ export default {
   "90 derniers jours": "Last 90 days",
   "1 an": "1 year",
   "Retour aux parties": "Back to matches",
-  "Nouveau joueur": "New player"
+  "Nouveau joueur": "New player",
+  "Joueur démo A": "Demo player A",
+  "Joueur démo B": "Demo player B",
+  "Jeu de démonstration": "Demo game",
+  "Tracker de scores pour jeux de société, synchronisé via Google Drive": "Score tracker for board games, synced with Google Drive",
 };

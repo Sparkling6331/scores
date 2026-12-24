@@ -11,7 +11,7 @@
 //
 // File ID is cached in localStorage per-account.
 
-const { T } = await import('./i18n.js' + new URL(import.meta.url).search);
+const { T, lang } = await import('./i18n.js' + new URL(import.meta.url).search);
 
 const DRIVE_FILE_PREFIX = 'scores-famille-db';
 const DRIVE_API = 'https://www.googleapis.com/drive/v3';
@@ -352,6 +352,7 @@ export async function pickFile() {
       .addView(view)
       .setOAuthToken(accessToken)
       .setAppId(CFG.clientId.split('-')[0]) // project number: picking a file gives this app access to it
+      .setLocale(lang === 'pt' ? 'pt-BR' : lang)
       .setDeveloperKey('') // not strictly required for our scope
       .setCallback((data) => {
         if (data.action === google.picker.Action.PICKED) {

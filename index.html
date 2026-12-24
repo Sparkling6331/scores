@@ -190,12 +190,22 @@
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="https://apis.google.com/js/api.js" async defer></script>
 <script type="module">
-  const release = new URL(location.href).searchParams.get('_scores_release') || '2.10.1';
+  const release = new URL(location.href).searchParams.get('_scores_release') || '2.10.2';
   const stylesheet = document.querySelector('link[rel="stylesheet"][href="style.css"]');
   if (stylesheet) stylesheet.href = 'style.css?v=' + encodeURIComponent(release);
   import('./app.js?v=' + encodeURIComponent(release)).catch(error => {
     console.error('Chargement de Scores impossible', error);
-    document.getElementById('screen').textContent = 'Chargement impossible. Vérifie ta connexion puis recharge la page.';
+    // The dictionaries may be what failed to load, so this message carries its own translations.
+    const messages = {
+      fr: 'Chargement impossible. Vérifie ta connexion puis recharge la page.',
+      en: 'Could not load. Check your connection, then reload the page.',
+      es: 'No se ha podido cargar. Comprueba tu conexión y recarga la página.',
+      de: 'Laden nicht möglich. Prüfe deine Verbindung und lade die Seite neu.',
+      it: 'Caricamento non riuscito. Controlla la connessione e ricarica la pagina.',
+      pt: 'Não foi possível carregar. Verifique sua conexão e recarregue a página.',
+    };
+    const code = [localStorage.getItem('scores.lang'), ...navigator.languages.map(tag => tag.slice(0, 2).toLowerCase())].find(tag => Object.hasOwn(messages, tag ?? ''));
+    document.getElementById('screen').textContent = messages[code || 'en'];
   });
 </script>
 </body>
