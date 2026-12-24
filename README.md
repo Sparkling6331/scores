@@ -2,6 +2,13 @@
 
 Web app de scores de jeux de société, synchronisée via Google Drive. Stateless côté serveur — un seul fichier JSON dans ton Drive sert de base de données partagée.
 
+## Version 2.8.0
+
+- **Premiers pas** : sur une base neuve, l’accueil montre quatre étapes qui se cochent seules. « Me guider » indique à chaque écran quoi faire et entoure le bouton à toucher.
+- **Aide** : le bouton « ? » en haut répond aux questions courantes et peut montrer le bon bouton dans l’app.
+
+Une étape se déduit de la base, jamais d’un compteur. Pour montrer un nouvel élément, l’ajouter à `TARGETS` (`guide.js`) et à la règle `[data-coach]` (`style.css`).
+
 ## Version 2.7.0
 
 - **Écran d’accueil** : une nouvelle personne voit d’abord « Créer ma base », puis « On m’a partagé une base ». L’import et la base d’exemple sont dans « Autres options ».
@@ -57,6 +64,7 @@ Les bases existantes restent compatibles. Le champ facultatif `avatar` d’un jo
 - `visuals.js` — illustrations, avatars et pictogrammes SVG
 - `fx.js` — animations et confettis
 - `panels.js` — panneaux de confirmation et de saisie
+- `guide.js` — premiers pas et aide
 - `fonts/` — police Bricolage Grotesque (licence OFL)
 - `drive.js` — OAuth Google + Drive API + Picker
 - `stats.js` — calculs de stats

@@ -1,15 +1,16 @@
 // app.js — main controller for Scores Famille
-const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.7.0';
-const [drive, stats, ui, fx, { createPanels }] = await Promise.all([
+const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.8.0';
+const [drive, stats, ui, fx, { createPanels }, { createGuide }] = await Promise.all([
   import('./drive.js?v=' + encodeURIComponent(assetVersion)),
   import('./stats.js?v=' + encodeURIComponent(assetVersion)),
   import('./visuals.js?v=' + encodeURIComponent(assetVersion)),
   import('./fx.js?v=' + encodeURIComponent(assetVersion)),
-  import('./panels.js?v=' + encodeURIComponent(assetVersion))
+  import('./panels.js?v=' + encodeURIComponent(assetVersion)),
+  import('./guide.js?v=' + encodeURIComponent(assetVersion))
 ]);
 
 // Application release number (independent of the database revision).
-const APP_VERSION = '2.7.0';
+const APP_VERSION = '2.8.0';
 document.querySelector('#topbar h1').prepend(ui.mark());
 
 // ---------- State ----------
@@ -197,6 +198,12 @@ const el = (tag, attrs = {}, ...children) => {
 };
 const { ask, askText, choose, tell, showText } = createPanels({ el, calm: fx.calm });
 const matchById = id => state.db.matches.find(m => m.id === id);
+const guide = createGuide({
+  el, icon: ui.icon, state, goto, canEdit: () => canEdit(),
+  panels: { ask, choose, tell },
+  matchToShow: () => state.db.matches.findLast(m => m.status === 'ongoing') || state.db.matches.at(-1),
+  fileName: () => drive.currentFile().name,
+});
 const listNames = names => names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' et ' + names.at(-1);
 const tpl = id => document.getElementById(id).content.firstElementChild.cloneNode(true);
 const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -738,7 +745,7 @@ function startDemo() {
   });
   state.db = { ...emptyDb(), players, games, matches };
   $('#syncbar').textContent = 'Démo · les modifications seront perdues en quittant';
-  goto('home');
+  guide.show({ screen: 'home', target: 'resume', text: 'Pour essayer, touche « Reprendre », puis note une manche.' });
 }
 
 function face(p, size, mood) {
@@ -799,6 +806,7 @@ function renderTopbar() {
     menu.append(box);
     ub.append(menu);
   }
+  if (state.db) ub.prepend(el('button', { class: 'help', 'aria-label': 'Aide', title: 'Aide', onclick: guide.help }, '?'));
 
   const nav = [['home','Parties','home'], ['history','Historique','time'],
     ['stats','Palmarès','stats'], ['players','Collection','box']];
@@ -860,6 +868,9 @@ function goto(screen, opts = {}) {
 
 // ---------- Render dispatcher ----------
 function render() {
+  try { renderScreen(); } finally { guide.update(); }
+}
+function renderScreen() {
   if (!state.db) return;
   const s = $('#screen');
   const previous = s.querySelector('.entering #m-entry');
@@ -951,6 +962,8 @@ function renderHome(screen) {
           state.db.players.length < 2 ? 'Ajouter des joueurs' : 'Ajouter un jeu', ui.icon('go')));
     }
   }
+  const firstSteps = guide.checklist();
+  if (firstSteps) v.querySelector('#ongoing-list').before(firstSteps);
 
   function summary(m) {
     const game = games[m.gameId];
@@ -2317,7 +2330,7 @@ function renderHistory(screen) {
   const modeChips = {};
   const modeGrid = v.querySelector('#h-mode');
   for (const m of MODES) {
-    const chip = el('span', { class: 'chip' + (m.id === currentMode ? ' on' : ''), onclick: () => {
+    const chip = el('span', { class: 'chip' + (m.id === currentMode ? ' on' : ''), 'data-mode': m.id, onclick: () => {
       currentMode = m.id;
       renderHistory._mode = currentMode;
       Object.values(modeChips).forEach(c => c.classList.remove('on'));
