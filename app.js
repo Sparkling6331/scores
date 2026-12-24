@@ -1,5 +1,5 @@
 // app.js — main controller for Scores Famille
-const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.6.0';
+const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.7.0';
 const [drive, stats, ui, fx, { createPanels }] = await Promise.all([
   import('./drive.js?v=' + encodeURIComponent(assetVersion)),
   import('./stats.js?v=' + encodeURIComponent(assetVersion)),
@@ -9,7 +9,7 @@ const [drive, stats, ui, fx, { createPanels }] = await Promise.all([
 ]);
 
 // Application release number (independent of the database revision).
-const APP_VERSION = '2.6.0';
+const APP_VERSION = '2.7.0';
 document.querySelector('#topbar h1').prepend(ui.mark());
 
 // ---------- State ----------
@@ -529,19 +529,29 @@ async function afterSignIn(welcomeEl) {
       return enterDb(await drive.readDbFile(fid));
     } catch (e) {
       console.warn('Impossible de charger le fichier en cache:', e);
-      localStorage.removeItem('scores.fileId');
     }
   }
   // Search Drive
-  let found = [];
-  try { found = await drive.listDbFiles(); } catch (e) { /* ignore */ }
+  // A failed search must not look like an empty Drive: the person would create a second database.
+  let found;
+  try { found = await drive.listDbFiles(); }
+  catch (e) { throw new Error('Impossible de chercher tes bases dans Google Drive. Vérifie ta connexion, puis réessaie.'); }
   if (found.length === 1) return enterDb(await drive.readDbFile(found[0].id));
   // Otherwise show setup actions
   if (welcomeEl) {
     welcomeEl.querySelector('#btn-signin').hidden = true;
     welcomeEl.querySelector('#setup-actions').hidden = false;
+    welcomeEl.querySelector('#intro').hidden = true;
     const setup = welcomeEl.querySelector('#setup-actions');
+    const create = setup.querySelector('#btn-create-db');
+    const explain = (title, text) => {
+      setup.querySelector('#setup-title').textContent = title;
+      setup.querySelector('#setup-text').textContent = text;
+      create.classList.remove('primary');
+      create.textContent = 'Créer une nouvelle base';
+    };
     if (found.length) {
+      explain('Quelle base ouvrir ?', 'Tu pourras en changer dans les réglages.');
       setup.querySelector('#found-dbs').append(...found.map(f => el('button', { type: 'button', onclick: async () => {
         try { enterDb(await drive.readDbFile(f.id)); }
         catch (e) { tell({ title: 'Ouverture impossible', text: e.message }); }
@@ -549,10 +559,10 @@ async function afterSignIn(welcomeEl) {
     } else if (fid) {
       // This device already had a database: lead back to it rather than to a new one.
       const pick = setup.querySelector('#btn-pick-db');
-      const hint = setup.querySelector('#relink');
-      hint.hidden = false;
+      explain('Retrouve ta base', 'Tes parties sont dans une base partagée. Ouvre-la et choisis le fichier « scores-famille-db ». Google ne le demande qu’une fois par compte.');
+      pick.textContent = 'Ouvrir la base partagée';
       pick.classList.add('primary');
-      hint.after(pick);
+      create.before(pick);
     }
     const importInput = setup.querySelector('#import-db-file');
     const buttons = [...setup.querySelectorAll('button')];
@@ -574,7 +584,7 @@ async function afterSignIn(welcomeEl) {
         buttons.forEach(b => { b.disabled = false; });
       }
     }
-    setup.querySelector('#btn-create-db').onclick = () => createNewDb(emptyDb);
+    create.onclick = () => createNewDb(emptyDb);
     setup.querySelector('#btn-import-db').onclick = () => importInput.click();
     importInput.onchange = () => {
       const file = importInput.files[0];
@@ -600,7 +610,9 @@ async function afterSignIn(welcomeEl) {
     welcomeEl.querySelector('#btn-pick-db').onclick = async () => {
       try {
         enterDb(await drive.readDbFile((await drive.pickFile()).id));
-      } catch (e) { tell({ title: 'Aucune base sélectionnée', text: e.message }); }
+      } catch (e) {
+        if (e.message !== 'Picker annulé') tell({ title: 'Ouverture impossible', text: e.message });
+      }
     };
   }
 }

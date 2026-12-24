@@ -39,22 +39,24 @@
 <template id="tpl-welcome">
   <section class="welcome card">
     <div class="hero"><span class="eyebrow">Scores Famille</span><h2>À vous<br>de jouer !</h2></div>
-    <p>Comptez les points et retrouvez vos parties sur tous vos appareils avec Google Drive.</p>
+    <p id="intro">Comptez les points et retrouvez vos parties sur tous vos appareils avec Google Drive.</p>
     <button id="btn-signin" class="primary">Se connecter avec Google</button>
     <button id="try-demo">Essayer sans compte</button>
-    <p><small><a style="color:inherit" href="presentation.html">Présentation</a> · <a style="color:inherit" href="confidentialite.html">Confidentialité</a> · <a style="color:inherit" href="conditions.html">Conditions</a></small></p>
     <div id="setup-actions" hidden>
-      <h3>Base de données</h3>
-      <p>Choisis une base partagée ou crée ta propre base.</p>
-      <p id="relink" role="status" hidden><strong>Pour retrouver tes parties, ouvre la base partagée</strong> et choisis « scores-famille-db.json ». Google ne le demande qu’une fois par compte. Ne crée pas de nouvelle base.</p>
+      <h3 id="setup-title">Bienvenue !</h3>
+      <p id="setup-text">Crée ta base pour commencer. Elle garde tes joueurs, tes jeux et tes parties dans ton Google Drive, et reste privée tant que tu ne la partages pas.</p>
       <div id="found-dbs"></div>
-      <button id="btn-create-db">Créer une nouvelle base</button>
-      <button id="btn-pick-db">Ouvrir une base partagée</button>
-      <button id="btn-import-db" type="button">Importer un fichier JSON</button>
-      <input id="import-db-file" type="file" accept=".json,application/json" hidden>
-      <button id="btn-create-db-seed" type="button">Créer une base de démonstration</button>
-      <p><small>L’import crée une nouvelle base dans ton Google Drive. Le fichier choisi n’est pas publié sur GitHub.</small></p>
+      <button id="btn-create-db" class="primary">Créer ma base</button>
+      <button id="btn-pick-db">On m’a partagé une base</button>
+      <details id="setup-more">
+        <summary>Autres options</summary>
+        <button id="btn-import-db" type="button">Importer une sauvegarde</button>
+        <input id="import-db-file" type="file" accept=".json,application/json" hidden>
+        <button id="btn-create-db-seed" type="button">Créer une base d’exemple</button>
+        <p><small>Chacune crée une nouvelle base dans ton Google Drive.</small></p>
+      </details>
     </div>
+    <p><small><a style="color:inherit" href="presentation.html">Présentation</a> · <a style="color:inherit" href="confidentialite.html">Confidentialité</a> · <a style="color:inherit" href="conditions.html">Conditions</a></small></p>
   </section>
 </template>
 
@@ -187,7 +189,7 @@
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="https://apis.google.com/js/api.js" async defer></script>
 <script type="module">
-  const release = new URL(location.href).searchParams.get('_scores_release') || '2.6.0';
+  const release = new URL(location.href).searchParams.get('_scores_release') || '2.7.0';
   const stylesheet = document.querySelector('link[rel="stylesheet"][href="style.css"]');
   if (stylesheet) stylesheet.href = 'style.css?v=' + encodeURIComponent(release);
   import('./app.js?v=' + encodeURIComponent(release)).catch(error => {
