@@ -698,6 +698,10 @@ input.warn-empty { border-color: var(--warn) !important; outline: 2px solid var(
   font-family: inherit; font-size: 16px; color: inherit; padding: 12px; resize: none; text-align: left;
   border: 1px solid var(--border); border-radius: var(--radius-sm);
 }
+.choices { display: grid; gap: 8px; margin-top: 18px; max-height: 50vh; overflow-y: auto; }
+.choices button { display: grid; gap: 2px; min-height: 52px; padding: 10px 16px; border-radius: 16px; text-align: left; overflow-wrap: anywhere; }
+.choices small { color: var(--muted); font-weight: 400; }
+.choices .current { border-color: var(--accent); background: var(--card-2); }
 .sheet-actions { display: flex; flex-wrap: wrap-reverse; gap: 10px; margin-top: 22px; }
 .sheet-actions button { flex: 1 1 130px; min-height: 52px; border-radius: 16px; }
 .sheet-actions .danger { --side: #8f1717; background: #cf2222; border: 0; box-shadow: 0 var(--lift, 4px) 0 var(--side); }

@@ -1,5 +1,5 @@
 // app.js — main controller for Scores Famille
-const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.4.0';
+const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.5.0';
 const [drive, stats, ui, fx, { createPanels }] = await Promise.all([
   import('./drive.js?v=' + encodeURIComponent(assetVersion)),
   import('./stats.js?v=' + encodeURIComponent(assetVersion)),
@@ -9,7 +9,7 @@ const [drive, stats, ui, fx, { createPanels }] = await Promise.all([
 ]);
 
 // Application release number (independent of the database revision).
-const APP_VERSION = '2.4.0';
+const APP_VERSION = '2.5.0';
 document.querySelector('#topbar h1').prepend(ui.mark());
 
 // ---------- State ----------
@@ -131,7 +131,7 @@ const el = (tag, attrs = {}, ...children) => {
   }
   return e;
 };
-const { ask, askText, tell, showText } = createPanels({ el, calm: fx.calm });
+const { ask, askText, choose, tell, showText } = createPanels({ el, calm: fx.calm });
 const matchById = id => state.db.matches.find(m => m.id === id);
 const listNames = names => names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' et ' + names.at(-1);
 const tpl = id => document.getElementById(id).content.firstElementChild.cloneNode(true);
@@ -280,7 +280,7 @@ function mergeDbs(local, remote) {
 // ---------- Save (debounced + conflict-resolving) ----------
 let saveTimer = null;
 function pendingKey() {
-  const id = drive.cachedFileId(), email = drive.getUser().email;
+  const id = drive.currentFile().id, email = drive.getUser().email;
   return id && email ? 'scores.pending.' + id + '.' + email : null;
 }
 function readPending() {
@@ -459,11 +459,7 @@ async function afterSignIn(welcomeEl) {
   let fid = drive.cachedFileId();
   if (fid) {
     try {
-      await drive.setFileId(fid);
-      const { db, revisionId } = await drive.loadDb();
-      adoptDb(db, revisionId);
-      drive.startPoll(30000);
-      return goto('home');
+      return enterDb(await drive.readDbFile(fid));
     } catch (e) {
       console.warn('Impossible de charger le fichier en cache:', e);
       localStorage.removeItem('scores.fileId');
@@ -471,20 +467,19 @@ async function afterSignIn(welcomeEl) {
   }
   // Search Drive
   let found = [];
-  try { found = await drive.searchDbFile(); } catch (e) { /* ignore */ }
-  if (found.length === 1) {
-    await drive.setFileId(found[0].id);
-    const { db, revisionId } = await drive.loadDb();
-    adoptDb(db, revisionId);
-    drive.startPoll(30000);
-    return goto('home');
-  }
+  try { found = await drive.listDbFiles(); } catch (e) { /* ignore */ }
+  if (found.length === 1) return enterDb(await drive.readDbFile(found[0].id));
   // Otherwise show setup actions
   if (welcomeEl) {
     welcomeEl.querySelector('#btn-signin').hidden = true;
     welcomeEl.querySelector('#setup-actions').hidden = false;
     const setup = welcomeEl.querySelector('#setup-actions');
-    if (fid) {
+    if (found.length) {
+      setup.querySelector('#found-dbs').append(...found.map(f => el('button', { type: 'button', onclick: async () => {
+        try { enterDb(await drive.readDbFile(f.id)); }
+        catch (e) { tell({ title: 'Ouverture impossible', text: e.message }); }
+      } }, drive.dbLabel(f.name) + ' · ' + dbDetail(f))));
+    } else if (fid) {
       // This device already had a database: lead back to it rather than to a new one.
       const pick = setup.querySelector('#btn-pick-db');
       const hint = setup.querySelector('#relink');
@@ -502,11 +497,10 @@ async function afterSignIn(welcomeEl) {
       try {
         const db = await getDb();
         if (!db) return;
+        const name = found.length ? await askDbName() : '';
+        if (name === null) return;
         normalizeTrash(db);
-        await drive.createDbFile(db);
-        state.db = db; state.revisionId = drive.getCachedRevision();
-        drive.startPoll(30000);
-        goto('home');
+        enterDb({ ...await drive.createDbFile(db, name), db });
       } catch (e) { tell({ title: 'Création de la base impossible', text: e.message }); }
       finally {
         creating = false;
@@ -538,15 +532,106 @@ async function afterSignIn(welcomeEl) {
     });
     welcomeEl.querySelector('#btn-pick-db').onclick = async () => {
       try {
-        const f = await drive.pickFile();
-        await drive.setFileId(f.id);
-        const { db, revisionId } = await drive.loadDb();
-        adoptDb(db, revisionId);
-        drive.startPoll(30000);
-        goto('home');
+        enterDb(await drive.readDbFile((await drive.pickFile()).id));
       } catch (e) { tell({ title: 'Aucune base sélectionnée', text: e.message }); }
     };
   }
+}
+
+// ---------- Databases ----------
+// Opens a database that is already loaded. Everything here is synchronous, so that
+// nothing from the previous database can slip into the new one.
+function enterDb(file) {
+  clearLockRefresh();
+  drive.useDbFile(file);
+  state.currentMatchId = null;
+  state.newMatch = { gameId: null, playerIds: [] };
+  adoptDb(file.db, file.revisionId);
+  drive.startPoll(30000);
+  goto('home');
+}
+
+function dbDetail(f) {
+  return [f.ownedByMe === false && 'partagée par ' + (f.owners?.[0]?.displayName || 'un proche'),
+    f.modifiedTime && 'modifiée le ' + fmtDate(f.modifiedTime)].filter(Boolean).join(' · ');
+}
+
+// A change that is not in Drive yet belongs to the open database: never switch before it is saved.
+function switchBlocker() {
+  if (['match', 'newMatch'].includes(state.currentScreen)) return 'Reviens d’abord à l’écran Parties.';
+  if (state.pendingSave || state.saving || saveTimer || state.saveQueued) return 'Attends la fin de la synchronisation.';
+  return null;
+}
+
+// `load` returns the database to open, or null when the person gives up.
+async function switchDb(load) {
+  try {
+    const file = await load();
+    if (!file) return false;
+    const blocker = switchBlocker();
+    if (blocker) { showToast(blocker, 2600); return false; }
+    enterDb(file);
+    showToast('Base ouverte : ' + drive.dbLabel(file.name), 2600);
+    return true;
+  } catch (e) {
+    if (e.message !== 'Picker annulé') tell({ title: 'Ouverture impossible', text: e.message });
+    return false;
+  }
+}
+
+async function askDbName() {
+  const name = await askText({ title: 'Nouvelle base', text: 'Donne-lui un nom, par exemple « Vacances ».', label: 'Nom de la base', action: 'Continuer' });
+  if (name === null) return null;
+  const clean = name.replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (!clean) { showToast('Donne un nom à la base.', 2600); return null; }
+  return clean;
+}
+
+async function newDatabase() {
+  const name = await askDbName();
+  if (!name) return;
+  const content = state.db.players.length + state.db.games.length === 0 ? 'empty' : await choose({
+    title: 'Que contient « ' + name + ' » ?', text: 'La base actuelle ne change pas.',
+    options: [
+      { value: 'copy', label: 'Mêmes joueurs et mêmes jeux', detail: 'Sans aucune partie' },
+      { value: 'empty', label: 'Rien, je pars de zéro' },
+    ],
+  });
+  if (!content) return;
+  const created = await switchDb(async () => {
+    const blocker = switchBlocker();
+    if (blocker) { showToast(blocker, 2600); return null; }
+    const db = emptyDb();
+    if (content === 'copy') {
+      db.players = structuredClone(state.db.players);
+      db.games = structuredClone(state.db.games);
+    }
+    return { ...await drive.createDbFile(db, name), db };
+  });
+  if (created) tell({ title: 'Base créée', text: 'Pour l’instant, elle n’est visible que par toi. Pour jouer à plusieurs, partage le fichier « ' + drive.currentFile().name + ' » en Éditeur depuis Google Drive.' });
+}
+
+async function chooseDatabase() {
+  const blocker = switchBlocker();
+  if (blocker) return showToast(blocker, 2600);
+  let files;
+  try { files = await drive.listDbFiles(); }
+  catch (e) { return tell({ title: 'Bases introuvables', text: 'Vérifie ta connexion, puis réessaie.' }); }
+  const current = drive.currentFile();
+  if (!files.some(f => f.id === current.id)) files.unshift(current);
+  const choice = await choose({
+    title: 'Changer de base',
+    options: [
+      ...files.map(f => ({ value: f.id, label: drive.dbLabel(f.name), current: f.id === current.id,
+        detail: [f.id === current.id && 'ouverte', dbDetail(f)].filter(Boolean).join(' · ') })),
+      { value: 'shared', label: 'Ouvrir une base partagée', detail: 'Choisir le fichier dans Google Drive' },
+      { value: 'new', label: 'Créer une nouvelle base' },
+    ],
+  });
+  if (!choice || choice === current.id) return;
+  if (choice === 'new') return newDatabase();
+  if (choice === 'shared') return switchDb(async () => drive.readDbFile((await drive.pickFile()).id));
+  return switchDb(() => drive.readDbFile(choice));
 }
 
 // This session never calls Drive save, reads pending scores or persists matches.
@@ -608,6 +693,8 @@ function renderTopbar() {
     const box = el('div', { class: 'settings card' },
       el('strong', {}, u.name || u.email || 'Compte Google'),
       el('small', {}, 'Scores · v' + APP_VERSION),
+      state.db ? el('div', {}, 'Base : ' + drive.dbLabel(drive.currentFile().name)) : null,
+      state.db ? el('button', { onclick: () => { menu.open = false; chooseDatabase(); } }, 'Changer de base') : null,
       el('label', {}, 'Couleur ', el('input', {
         type: 'color', value: localStorage.getItem('scores.accentColor') || '#103d39',
         oninput: e => applyAccentColor(e.target.value),
