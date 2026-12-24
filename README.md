@@ -2,6 +2,11 @@
 
 Web app de scores de jeux de société, synchronisée via Google Drive. Stateless côté serveur — un seul fichier JSON dans ton Drive sert de base de données partagée.
 
+## Version 2.7.0
+
+- **Écran d’accueil** : une nouvelle personne voit d’abord « Créer ma base », puis « On m’a partagé une base ». L’import et la base d’exemple sont dans « Autres options ».
+- Si la recherche des bases échoue, l’app demande de réessayer au lieu de proposer d’en créer une.
+
 ## Version 2.6.0
 
 - **Consultation seule** : avec un accès Lecteur, l’app l’indique et masque les commandes de saisie.

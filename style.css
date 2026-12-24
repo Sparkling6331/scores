@@ -720,3 +720,6 @@ input.warn-empty { border-color: var(--warn) !important; outline: 2px solid var(
 .access-note { margin-bottom: 14px; border-left: 5px solid var(--warn); }
 .access-note p { margin: 6px 0 0; }
 .access-note button { margin-top: 12px; }
+
+#setup-more { margin-top: 10px; }
+#setup-more summary { display: flex; align-items: center; justify-content: center; min-height: 44px; color: var(--muted); cursor: pointer; }
