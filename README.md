@@ -2,6 +2,10 @@
 
 Web app de scores de jeux de société, synchronisée via Google Drive. Stateless côté serveur — un seul fichier JSON dans ton Drive sert de base de données partagée.
 
+## Version 2.3.0
+
+- Connexion Google directe : il n’y a plus d’identifiant client à coller sur chaque appareil.
+
 ## Version 2.2.0
 
 Les confirmations et les saisies s’ouvrent dans des panneaux aux couleurs de l’app, au lieu des fenêtres du navigateur. Toucher à côté, ou la touche Échap, revient à annuler.
@@ -52,7 +56,7 @@ Les bases existantes restent compatibles. Le champ facultatif `avatar` d’un jo
    - Type : **Web application**.
    - Authorized JavaScript origins : ajoute l'URL où sera hébergée l'app (ex: `https://magnier-guillaume.github.io`). Ajoute aussi `http://localhost:8080` pour tests locaux.
    - Pas besoin de redirect URIs (on utilise GIS, pas le flow redirect).
-   - Save. Copie le **Client ID** (format `xxxxx.apps.googleusercontent.com`).
+   - Save. Copie le **Client ID** (format `xxxxx.apps.googleusercontent.com`) dans `GOOGLE_CLIENT_ID`, au début de `app.js`. Il est public. Ne publie jamais le code secret du client.
 
 ### 2. Déployer sur GitHub Pages
 
@@ -67,15 +71,14 @@ Alternative locale rapide pour test : `python3 -m http.server 8080` dans le doss
 ### 3. Premier lancement (propriétaire de la base)
 
 1. Ouvre l'URL GitHub Pages.
-2. Colle ton Client ID dans le champ et Enregistre.
-3. Clique "Se connecter avec Google", autorise les permissions Drive.
-4. Choisis **Créer une nouvelle base**, **Importer un fichier JSON** (une sauvegarde compatible avec Scores) ou **Créer une base de démonstration** (données fictives). L’app crée un fichier dans ton Drive sans écraser une base existante.
-5. Va dans ton Drive Google, retrouve le fichier `scores-famille-db.json` (recherche par nom), clic droit → **Partager** → ajoute les emails Gmail de la famille en **Éditeur**.
+2. Clique "Se connecter avec Google", autorise les permissions Drive.
+3. Choisis **Créer une nouvelle base**, **Importer un fichier JSON** (une sauvegarde compatible avec Scores) ou **Créer une base de démonstration** (données fictives). L’app crée un fichier dans ton Drive sans écraser une base existante.
+4. Va dans ton Drive Google, retrouve le fichier `scores-famille-db.json` (recherche par nom), clic droit → **Partager** → ajoute les emails Gmail de la famille en **Éditeur**.
 
 ### 4. Configuration des autres joueurs
 
-1. Tu leur envoies l'URL de l'app + le Client ID.
-2. Ils ouvrent l'URL, collent le Client ID, se connectent avec leur Google.
+1. Tu leur envoies l'URL de l'app.
+2. Ils ouvrent l'URL et se connectent avec leur Google.
 3. Si la base ne s’ouvre pas automatiquement, choisir **Sélectionner une base partagée (Picker)**.
 4. Le Google Picker s'ouvre, ils choisissent `scores-famille-db.json` partagé par toi → c'est fait, accès permanent depuis cet appareil.
 

@@ -1,5 +1,5 @@
 // app.js — main controller for Scores Famille
-const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.2.0';
+const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.3.0';
 const [drive, stats, ui, fx, { createPanels }] = await Promise.all([
   import('./drive.js?v=' + encodeURIComponent(assetVersion)),
   import('./stats.js?v=' + encodeURIComponent(assetVersion)),
@@ -9,7 +9,7 @@ const [drive, stats, ui, fx, { createPanels }] = await Promise.all([
 ]);
 
 // Application release number (independent of the database revision).
-const APP_VERSION = '2.2.0';
+const APP_VERSION = '2.3.0';
 document.querySelector('#topbar h1').prepend(ui.mark());
 
 // ---------- State ----------
@@ -33,9 +33,10 @@ const state = {
   retryTimer: null,
   storageFailed: false,
   saving: false,
-  configuredClientId: localStorage.getItem('scores.clientId') || '',
   myName: localStorage.getItem('scores.myName') || '',
 };
+// Public by design: it names the app, gives access to nothing, and Google only accepts it from the declared addresses.
+const GOOGLE_CLIENT_ID = '473514495249-dijt7e05gff630dkufs8coadcdmo2g8i.apps.googleusercontent.com';
 const LOCK_TTL_MS = 120000;
 const LOCK_REFRESH_MS = 30000;
 let lastLockActivity = 0;
@@ -371,21 +372,14 @@ init();
 
 async function init() {
   initAccentColor();
-  if (!state.configuredClientId) {
-    return renderWelcome({ needsClientId: true });
-  }
-  renderWelcome({ needsClientId: false, waiting: true });
+  renderWelcome({ waiting: true });
   await drive.init({
-    clientId: state.configuredClientId,
+    clientId: GOOGLE_CLIENT_ID,
     onDbChange: (db) => { if (state.pendingSave || state.saving || saveTimer) { state.db = mergeDbs(state.db, db); state.revisionId = drive.getCachedRevision(); scheduleSave(); } else { adoptDb(db, drive.getCachedRevision()); } render(); },
     onSyncStatus: (s, m) => syncbar(s, m),
   });
   if (state.demo) return;
-  if (drive.cachedFileId()) {
-    // try silent sign-in via existing token (GIS will trigger if needed)
-    return renderWelcome({ needsClientId: false, needsAuth: true });
-  }
-  renderWelcome({ needsClientId: false });
+  renderWelcome();
 }
 
 // ---------- Welcome / setup ----------
@@ -434,7 +428,7 @@ function readScoresImport(text) {
   };
 }
 
-async function renderWelcome({ needsClientId, waiting = false }) {
+async function renderWelcome({ waiting = false } = {}) {
   const screen = $('#screen');
   screen.innerHTML = '';
   $('#tabs').innerHTML = '';
@@ -445,35 +439,17 @@ async function renderWelcome({ needsClientId, waiting = false }) {
   screen.appendChild(v);
   v.querySelector('.hero').append(ui.cards());
   v.querySelector('#try-demo').onclick = startDemo;
-  v.querySelector('#cfg-client-id').value = state.configuredClientId;
-  v.querySelector('#btn-save-cfg').onclick = async () => {
-    let id = v.querySelector('#cfg-client-id').value.trim();
-    // Strip accidental protocol prefix and trailing slashes
-    id = id.replace(/^https?:\/\//i, '').replace(/\/+$/, '').trim();
-    if (!id) return showToast('Renseigne l’identifiant client Google.', 2600);
-    if (!/\.apps\.googleusercontent\.com$/.test(id)) {
-      if (!await ask({ title: 'Garder cet identifiant ?', text: 'Il devrait finir par « .apps.googleusercontent.com ». La connexion risque d’échouer.', action: 'Garder' })) return;
-    }
-    state.configuredClientId = id;
-    localStorage.setItem('scores.clientId', id);
-    init();
+  const btn = v.querySelector('#btn-signin');
+  btn.disabled = waiting;
+  if (waiting) btn.textContent = 'Chargement de Google…';
+  btn.onclick = async () => {
+    btn.disabled = true;
+    v.querySelector('#try-demo').hidden = true;
+    try {
+      await drive.signIn();
+      await afterSignIn(v);
+    } catch (e) { btn.disabled = false; v.querySelector('#try-demo').hidden = false; tell({ title: 'Connexion échouée', text: e.message }); }
   };
-  if (!needsClientId) {
-    v.querySelector('#btn-save-cfg').hidden = true;
-    v.querySelector('.form-row').hidden = true;
-    const btn = v.querySelector('#btn-signin');
-    btn.hidden = false;
-    btn.disabled = waiting;
-    if (waiting) btn.textContent = 'Chargement de Google…';
-    btn.onclick = async () => {
-      btn.disabled = true;
-      v.querySelector('#try-demo').hidden = true;
-      try {
-        await drive.signIn();
-        await afterSignIn(v);
-      } catch (e) { btn.disabled = false; v.querySelector('#try-demo').hidden = false; tell({ title: 'Connexion échouée', text: e.message }); }
-    };
-  }
 }
 
 async function afterSignIn(welcomeEl) {

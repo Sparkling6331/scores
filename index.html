@@ -40,14 +40,7 @@
   <section class="welcome card">
     <div class="hero"><span class="eyebrow">Scores Famille</span><h2>À vous<br>de jouer !</h2></div>
     <p>Comptez les points et retrouvez vos parties sur tous vos appareils avec Google Drive.</p>
-    <div class="form-row">
-      <label>Identifiant client Google
-        <input id="cfg-client-id" placeholder="xxxxxxxx.apps.googleusercontent.com">
-      </label>
-      <small>Utilise l’identifiant fourni par la personne qui a configuré Scores.</small>
-    </div>
-    <button id="btn-save-cfg" class="primary">Enregistrer</button>
-    <button id="btn-signin" class="primary" hidden>Se connecter avec Google</button>
+    <button id="btn-signin" class="primary">Se connecter avec Google</button>
     <button id="try-demo">Essayer sans compte</button>
     <div id="setup-actions" hidden>
       <h3>Base de données</h3>
@@ -191,7 +184,7 @@
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="https://apis.google.com/js/api.js" async defer></script>
 <script type="module">
-  const release = new URL(location.href).searchParams.get('_scores_release') || '2.2.0';
+  const release = new URL(location.href).searchParams.get('_scores_release') || '2.3.0';
   const stylesheet = document.querySelector('link[rel="stylesheet"][href="style.css"]');
   if (stylesheet) stylesheet.href = 'style.css?v=' + encodeURIComponent(release);
   import('./app.js?v=' + encodeURIComponent(release)).catch(error => {
