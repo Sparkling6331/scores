@@ -29,3 +29,20 @@ for (const code of ['en', 'es', 'de', 'it', 'pt']) {
   }
 }
 console.log(`${keys.size} textes, 5 traductions : OK`);
+
+// Public pages: the same in every language, section by section, with the same links.
+{
+  const year = html => html.match(/class="date">[^<]*(\d{4})</)?.[1]
+  const day = html => html.match(/class="date">[^<]*?(\d{1,2})\D/)?.[1]
+  const shape = html => [...html.replace(/<section lang="en"[\s\S]*?<\/section>/, '').match(/<main>[\s\S]*<\/main>/)[0]
+    .replace(/<p class="date">[^<]*<\/p>/g, '').matchAll(/<(h1|h2|ul|li|p|a|strong|code)\b/g)].map(m => m[1]).join(' ')
+  for (const page of ['presentation', 'confidentialite', 'conditions']) {
+    const french = readFileSync(`${page}.html`, 'utf8')
+    for (const code of ['en', 'es', 'de', 'it', 'pt']) {
+      const html = readFileSync(`${code}/${page}.html`, 'utf8')
+      assert.equal(shape(html), shape(french), `${code}/${page}`)
+      assert.equal(day(html) + year(html), day(french) + year(french), `${code}/${page} : date`)
+      assert.equal(html.match(/hreflang=/g).length, 12, `${code}/${page} : langues`)
+    }
+  }
+}

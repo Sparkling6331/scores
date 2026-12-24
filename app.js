@@ -1,5 +1,5 @@
 // app.js — main controller for Scores Famille
-const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.10.0';
+const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.10.1';
 const { T, LANGS, lang, chosen, locale, setLang, translatePage } = await import('./i18n.js?v=' + encodeURIComponent(assetVersion));
 const [drive, stats, ui, fx, { createPanels }, { createGuide }] = await Promise.all([
   import('./drive.js?v=' + encodeURIComponent(assetVersion)),
@@ -11,7 +11,7 @@ const [drive, stats, ui, fx, { createPanels }, { createGuide }] = await Promise.
 ]);
 
 // Application release number (independent of the database revision).
-const APP_VERSION = '2.10.0';
+const APP_VERSION = '2.10.1';
 translatePage(document.body);
 document.querySelector('#topbar h1').prepend(ui.mark());
 
