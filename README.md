@@ -2,6 +2,12 @@
 
 Web app de scores de jeux de société, synchronisée via Google Drive. Stateless côté serveur — un seul fichier JSON dans ton Drive sert de base de données partagée.
 
+## Version 2.10.1
+
+- Les pages de présentation, de confidentialité et de conditions existent dans les six langues, et l’app ouvre celles de la langue affichée.
+
+Modifier une page, c’est modifier les six (à la racine et dans `en/`, `es/`, `de/`, `it/`, `pt/`), date comprise. Les adresses françaises sont déclarées chez Google : ne pas les changer.
+
 ## Version 2.10.0
 
 - **Langues** : français, anglais, espagnol, allemand, italien et portugais du Brésil. L’app suit la langue de l’appareil, l’anglais si elle n’y est pas. Le choix se fait sur l’écran d’accueil ou dans les réglages.

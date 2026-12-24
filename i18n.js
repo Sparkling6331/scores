@@ -41,6 +41,8 @@ export function translatePage(root) {
     for (const name of ['placeholder', 'aria-label']) {
       if (node.hasAttribute(name)) node.setAttribute(name, T(node.getAttribute(name)));
     }
+    // Each language has its own public pages.
+    if (node.matches('a[href$=".html"]')) node.setAttribute('href', `${lang}/${node.getAttribute('href')}`);
     if (node.matches('script, style, title')) continue;
     for (const child of node.childNodes) {
       const text = child.nodeType === 3 && child.data.trim();
