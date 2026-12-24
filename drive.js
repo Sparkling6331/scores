@@ -1,16 +1,17 @@
 // drive.js — Google OAuth (GIS) + Drive API (REST) + Picker + sync
-// Public API: init, signIn, signOut, ensureDb, loadDb, saveDb, pickFile,
-//             startPoll, stopPoll, getUser
+// Public API: init, signIn, signOut, listDbFiles, readDbFile, createDbFile, useDbFile,
+//             loadDb, saveDb, pickFile, startPoll, stopPoll, getUser
 //
 // Storage strategy:
-//   - One JSON file in Drive named "scores-famille-db.json" with appProperties.app="scores-famille".
+//   - One JSON file per database, "scores-famille-db.json" or "scores-famille-db - NAME.json",
+//     with appProperties.app="scores-famille". One of them is open at a time.
 //   - drive.file only: the app reaches the files it created and those picked by the user, nothing else.
 //   - For invited users, they must select the shared file via Google Picker once.
 //   - Optimistic concurrency: track headRevisionId; on conflict (412), refetch + merge + retry.
 //
 // File ID is cached in localStorage per-account.
 
-const DRIVE_FILE_NAME = 'scores-famille-db.json';
+const DRIVE_FILE_PREFIX = 'scores-famille-db';
 const DRIVE_API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
 const SCOPES = 'https://www.googleapis.com/auth/drive.file';
@@ -22,8 +23,10 @@ let accessToken = null;
 let userEmail = null;
 let userName = null;
 let fileId = null;
+let fileName = '';
 let lastRevisionId = null;
 let pollTimer = null;
+let pollRun = 0;          // changes at each start/stop, so that late answers are ignored
 let pollInterval = 10000;
 let onChange = null;     // callback(db)
 let onStatus = null;     // callback(state, message)
@@ -149,22 +152,20 @@ async function driveFetch(url, opts = {}, externalSignal) {
   return r;
 }
 
-export async function searchDbFile() {
-  // Look for file by name + appProperties marker
-  const q = encodeURIComponent(
-    `name='${DRIVE_FILE_NAME}' and trashed=false and appProperties has { key='app' and value='scores-famille' }`
-  );
+export async function listDbFiles() {
+  const q = encodeURIComponent("trashed=false and appProperties has { key='app' and value='scores-famille' }");
   const r = await driveFetch(
-    `${DRIVE_API}/files?q=${q}&fields=files(id,name,modifiedTime,headRevisionId)&pageSize=10`
+    `${DRIVE_API}/files?q=${q}&orderBy=modifiedTime%20desc&fields=files(id,name,modifiedTime,ownedByMe,owners(displayName))&pageSize=50`
   );
   if (!r.ok) throw new Error('Drive search: ' + r.status);
   const j = await r.json();
   return j.files || [];
 }
 
-export async function createDbFile(initialContent) {
+// Creates the file without opening it: call useDbFile with the result.
+export async function createDbFile(initialContent, name = '') {
   const metadata = {
-    name: DRIVE_FILE_NAME,
+    name: DRIVE_FILE_PREFIX + (name ? ' - ' + name : '') + '.json',
     mimeType: 'application/json',
     appProperties: { app: 'scores-famille' },
   };
@@ -179,7 +180,7 @@ export async function createDbFile(initialContent) {
     `--${boundary}--`;
 
   const r = await driveFetch(
-    `${UPLOAD_API}/files?uploadType=multipart&fields=id,headRevisionId`,
+    `${UPLOAD_API}/files?uploadType=multipart&fields=id,name,headRevisionId`,
     {
       method: 'POST',
       headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
@@ -188,42 +189,52 @@ export async function createDbFile(initialContent) {
   );
   if (!r.ok) throw new Error('Drive create: ' + r.status + ' ' + (await r.text()));
   const j = await r.json();
-  fileId = j.id;
-  lastRevisionId = j.headRevisionId;
-  localStorage.setItem('scores.fileId', fileId);
-  return fileId;
+  return { id: j.id, name: j.name, revisionId: j.headRevisionId };
 }
 
-export async function setFileId(id) {
+export function useDbFile({ id, name, revisionId }) {
+  stopPoll();
   fileId = id;
+  fileName = name || '';
+  lastRevisionId = revisionId;
   localStorage.setItem('scores.fileId', id);
-  // fetch headRevisionId
-  const r = await driveFetch(`${DRIVE_API}/files/${id}?fields=id,headRevisionId`);
-  if (r.ok) {
-    const j = await r.json();
-    lastRevisionId = j.headRevisionId;
-  }
+}
+
+export function currentFile() { return { id: fileId, name: fileName }; }
+
+// The part of the file name chosen by the user.
+export function dbLabel(name) {
+  const base = (name || '').replace(/\.json$/i, '');
+  if (!base || base === DRIVE_FILE_PREFIX) return 'Scores Famille';
+  return base.startsWith(DRIVE_FILE_PREFIX + ' - ') ? base.slice(DRIVE_FILE_PREFIX.length + 3) : base;
 }
 
 export function cachedFileId() {
   return localStorage.getItem('scores.fileId') || null;
 }
 
-export async function loadDb(externalSignal) {
-  if (!fileId) throw new Error('Pas de fileId');
+// Reads a database without opening it.
+export async function readDbFile(id, externalSignal) {
   // Get content + revision in one go: download via alt=media, revision via separate metadata call.
   const [contentR, metaR] = await Promise.all([
-    driveFetch(`${DRIVE_API}/files/${fileId}?alt=media`, {}, externalSignal),
-    driveFetch(`${DRIVE_API}/files/${fileId}?fields=headRevisionId,modifiedTime`, {}, externalSignal),
+    driveFetch(`${DRIVE_API}/files/${id}?alt=media`, {}, externalSignal),
+    driveFetch(`${DRIVE_API}/files/${id}?fields=name,headRevisionId,modifiedTime`, {}, externalSignal),
   ]);
   if (!contentR.ok) throw new Error('Drive load content: ' + contentR.status);
   if (!metaR.ok) throw new Error('Drive load meta: ' + metaR.status);
   const text = await contentR.text();
   const meta = await metaR.json();
-  lastRevisionId = meta.headRevisionId;
   let db;
   try { db = JSON.parse(text); } catch (e) { throw new Error('JSON invalide dans Drive'); }
-  return { db, revisionId: lastRevisionId };
+  if (![db?.players, db?.games, db?.matches].every(Array.isArray)) throw new Error('Ce fichier n’est pas une base Scores.');
+  return { id, name: meta.name, revisionId: meta.headRevisionId, db };
+}
+
+export async function loadDb(externalSignal) {
+  if (!fileId) throw new Error('Pas de fileId');
+  const file = await readDbFile(fileId, externalSignal);
+  if (file.id === fileId) lastRevisionId = file.revisionId;
+  return { db: file.db, revisionId: file.revisionId };
 }
 
 // Save db. If serverDb provided (from a recent load with same revision),
@@ -260,26 +271,31 @@ export function getCachedRevision() { return lastRevisionId; }
 export function startPoll(intervalMs = 10000) {
   pollInterval = intervalMs;
   stopPoll();
+  const run = pollRun;
   const tick = async () => {
     if (!fileId || !accessToken) return;
     try {
       const r = await driveFetch(`${DRIVE_API}/files/${fileId}?fields=headRevisionId`);
       if (r.ok) {
         const j = await r.json();
-        if (j.headRevisionId && j.headRevisionId !== lastRevisionId) {
+        if (run === pollRun && j.headRevisionId && j.headRevisionId !== lastRevisionId) {
           // remote changed -> reload
           const { db } = await loadDb();
-          if (onChange) onChange(db);
-          status('ok', 'Synchronisé');
+          if (run === pollRun) {
+            if (onChange) onChange(db);
+            status('ok', 'Synchronisé');
+          }
         }
       }
-    } catch (e) { status('error', 'Poll: ' + e.message); }
-    pollTimer = setTimeout(tick, pollInterval);
+    } catch (e) { if (run === pollRun) status('error', 'Poll: ' + e.message); }
+    // Another database was opened, or the pace changed, while waiting for Drive.
+    if (run === pollRun) pollTimer = setTimeout(tick, pollInterval);
   };
   pollTimer = setTimeout(tick, pollInterval);
 }
 
 export function stopPoll() {
+  pollRun++;
   if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
 }
 
@@ -302,7 +318,7 @@ export async function pickFile() {
   return new Promise((resolve, reject) => {
     const view = new google.picker.DocsView(google.picker.ViewId.DOCS)
       .setMode(google.picker.DocsViewMode.LIST)
-      .setQuery(DRIVE_FILE_NAME);
+      .setQuery(DRIVE_FILE_PREFIX);
     const picker = new google.picker.PickerBuilder()
       .addView(view)
       .setOAuthToken(accessToken)

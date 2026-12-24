@@ -46,6 +46,7 @@
       <h3>Base de données</h3>
       <p>Choisis une base partagée ou crée ta propre base.</p>
       <p id="relink" role="status" hidden><strong>Pour retrouver tes parties, ouvre la base partagée</strong> et choisis « scores-famille-db.json ». Google ne le demande qu’une fois par compte. Ne crée pas de nouvelle base.</p>
+      <div id="found-dbs"></div>
       <button id="btn-create-db">Créer une nouvelle base</button>
       <button id="btn-pick-db">Ouvrir une base partagée</button>
       <button id="btn-import-db" type="button">Importer un fichier JSON</button>
@@ -185,7 +186,7 @@
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="https://apis.google.com/js/api.js" async defer></script>
 <script type="module">
-  const release = new URL(location.href).searchParams.get('_scores_release') || '2.4.0';
+  const release = new URL(location.href).searchParams.get('_scores_release') || '2.5.0';
   const stylesheet = document.querySelector('link[rel="stylesheet"][href="style.css"]');
   if (stylesheet) stylesheet.href = 'style.css?v=' + encodeURIComponent(release);
   import('./app.js?v=' + encodeURIComponent(release)).catch(error => {
