@@ -2,6 +2,11 @@
 
 Web app de scores de jeux de société, synchronisée via Google Drive. Stateless côté serveur — un seul fichier JSON dans ton Drive sert de base de données partagée.
 
+## Version 2.9.0
+
+- **Aide** : « Me montrer » lance un parcours qui va jusqu’au bout, au lieu de montrer un seul bouton. Il continue si on change d’écran, et s’arrête avec la croix.
+- **Visite des écrans** : cinq étapes, à tout moment, sans rien modifier.
+
 ## Version 2.8.0
 
 - **Premiers pas** : sur une base neuve, l’accueil montre quatre étapes qui se cochent seules. « Me guider » indique à chaque écran quoi faire et entoure le bouton à toucher.
