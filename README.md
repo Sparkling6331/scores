@@ -2,6 +2,14 @@
 
 Web app de scores de jeux de société, synchronisée via Google Drive. Stateless côté serveur — un seul fichier JSON dans ton Drive sert de base de données partagée.
 
+## Version 2.11.0
+
+- **Titres de soirée & records** : le podium décerne des titres (*Remontada*, *Coup d’éclat*, *Métronome*, *Montagnes russes*) et signale les nouveaux records du jeu (manche et total) avec confettis.
+- **Sons légers** : micro-sons synthétiques (Web Audio, désactivables dans **Réglages → Sons**).
+- **Saisie rapide & outils de table** : boutons `0` et `+` pour additionner des cartes à la volée (`12+8+5`), tirage **À quoi on joue ?** sur l’accueil, et panneau **Dés / Pile ou face** en cours de partie.
+- **Séries, rivalités & carte souvenir** : séries de victoires et duels serrés dans le Palmarès, export d’une **Carte souvenir** PNG du podium.
+- **Collection** : 12 avatars et 8 icônes de jeu personnalisables (dans le formulaire ou en touchant l’icône).
+
 ## Version 2.10.3
 
 - Les pages de présentation, de confidentialité et de conditions sont aussi accessibles depuis les réglages.

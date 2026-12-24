@@ -71,7 +71,7 @@ export function enterScreen(screen, kind = 'up') {
 const PIECES = ['#ddfa76', '#ff9b77', '#bcb1fc', '#f9d977', '#7fdcc4', '#ff9ec7', '#ffffff'];
 let party = null;
 export const stopConfetti = () => party?.();
-export function confetti() {
+export function confetti({ count = 96 } = {}) {
   if (calm() || document.hidden) return;
   party?.();
   const W = innerWidth, H = innerHeight;
@@ -87,7 +87,7 @@ export function confetti() {
 
   // Deux canons, un dans chaque coin du bas.
   const force = Math.sqrt(H) * 52;
-  const pieces = Array.from({ length: 96 }, (_, i) => {
+  const pieces = Array.from({ length: count }, (_, i) => {
     const left = i % 2 === 0;
     const angle = (left ? -1 : 1) * (.12 + Math.random() * .5);
     const speed = force * (.55 + Math.random() * .5);
@@ -130,4 +130,61 @@ export function confetti() {
   };
   requestAnimationFrame(frame);
   setTimeout(() => { if (!stopped) stop(); }, 6000);
+}
+
+// ---------- Sons légers (Web Audio synthétique, zéro fichier externe) ----------
+const SOUND_KEY = 'scores.sounds';
+let soundOn = localStorage.getItem(SOUND_KEY) !== 'off';
+let audioCtx = null;
+export const soundsEnabled = () => soundOn;
+export function setSounds(on) {
+  soundOn = on;
+  localStorage.setItem(SOUND_KEY, on ? 'on' : 'off');
+}
+function getAudio() {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  if (!audioCtx) audioCtx = new Ctx();
+  if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+  return audioCtx;
+}
+function tone(ctx, freq, at, dur, { type = 'sine', gain = 0.08, toFreq = null } = {}) {
+  const osc = ctx.createOscillator();
+  const amp = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, at);
+  if (toFreq) osc.frequency.exponentialRampToValueAtTime(toFreq, at + dur);
+  amp.gain.setValueAtTime(0.0001, at);
+  amp.gain.linearRampToValueAtTime(gain, at + 0.012);
+  amp.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+  osc.connect(amp); amp.connect(ctx.destination);
+  osc.start(at); osc.stop(at + dur + 0.02);
+}
+export function sfx(kind) {
+  if (!soundOn || document.hidden) return;
+  try {
+    const ctx = getAudio();
+    if (!ctx) return;
+    const t = ctx.currentTime + 0.005;
+    if (kind === 'tap') tone(ctx, 520, t, 0.055, { type: 'triangle', gain: 0.05, toFreq: 680 });
+    else if (kind === 'tick') tone(ctx, 640, t, 0.04, { type: 'triangle', gain: 0.045, toFreq: 480 });
+    else if (kind === 'roll') {
+      [420, 560, 490].forEach((f, i) => tone(ctx, f, t + i * 0.045, 0.04, { type: 'triangle', gain: 0.045 }));
+    } else if (kind === 'round') {
+      tone(ctx, 440, t, 0.14, { type: 'sine', gain: 0.065 });
+      tone(ctx, 554.37, t + 0.06, 0.18, { type: 'sine', gain: 0.065 });
+    } else if (kind === 'lead') {
+      tone(ctx, 523.25, t, 0.12, { type: 'triangle', gain: 0.07 });
+      tone(ctx, 659.25, t + 0.07, 0.14, { type: 'triangle', gain: 0.07 });
+      tone(ctx, 783.99, t + 0.14, 0.22, { type: 'triangle', gain: 0.08 });
+    } else if (kind === 'record') {
+      [587.33, 739.99, 880, 1174.66].forEach((f, i) =>
+        tone(ctx, f, t + i * 0.065, 0.22, { type: 'triangle', gain: 0.075 }));
+    } else if (kind === 'win') {
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) =>
+        tone(ctx, f, t + i * 0.095, i === 3 ? 0.42 : 0.18, { type: 'triangle', gain: 0.085 }));
+    } else if (kind === 'error') {
+      tone(ctx, 210, t, 0.14, { type: 'sawtooth', gain: 0.04, toFreq: 145 });
+    }
+  } catch (_) {}
 }
