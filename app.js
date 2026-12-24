@@ -1,5 +1,5 @@
 // app.js — main controller for Scores Famille
-const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.10.3';
+const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.11.0';
 const { T, LANGS, lang, chosen, locale, setLang, translatePage } = await import('./i18n.js?v=' + encodeURIComponent(assetVersion));
 const [drive, stats, ui, fx, { createPanels }, { createGuide }] = await Promise.all([
   import('./drive.js?v=' + encodeURIComponent(assetVersion)),
@@ -11,7 +11,7 @@ const [drive, stats, ui, fx, { createPanels }, { createGuide }] = await Promise.
 ]);
 
 // Application release number (independent of the database revision).
-const APP_VERSION = '2.10.3';
+const APP_VERSION = '2.11.0';
 translatePage(document.body);
 if (lang !== 'fr') {
   document.querySelector('link[rel=manifest]').href = `manifest-${lang}.json`;
@@ -760,6 +760,9 @@ function startDemo() {
 function face(p, size, mood) {
   return ui.avatar(p, state.db.players.indexOf(p), size, mood);
 }
+function tileOf(game) {
+  return ui.gameTileFor(game, Math.max(0, state.db.games.indexOf(game)));
+}
 // Visage avec couronne éventuelle : le meneur se repère d’un coup d’œil.
 function portrait(p, { size, mood, crowned = false } = {}) {
   return el('span', { class: 'portrait' + (crowned ? ' crowned' : '') },
@@ -775,6 +778,247 @@ function podiumStage(entries, players) {
         portrait(players[pid], { size: rank === 1 ? 62 : 46, mood: rank === 1 ? 'happy' : null, crowned: rank === 1 }),
         el('strong', {}, players[pid]?.name || '?')),
       el('div', { class: 'block' }, el('b', {}, String(rank)), el('span', {}, value)))));
+}
+
+// Tirage au sort d'un jeu (« À quoi on joue ? »).
+function openGameRoulette() {
+  const games = state.db.games;
+  if (games.length < 2) return;
+  let timer = null;
+  let chosenGame = null;
+  const close = () => {
+    clearTimeout(timer);
+    dialog.classList.add('closing');
+    setTimeout(() => { dialog.close(); dialog.remove(); }, fx.calm() ? 0 : 160);
+  };
+  const title = el('h2', { id: 'roulette-title' }, T('À quoi on joue ?'));
+  const sub = el('p', {}, T('Tirage au sort dans ta collection'));
+  const grid = el('div', { class: 'roulette-grid' });
+  const items = games.map(g => {
+    const item = el('div', { class: 'roulette-item' }, tileOf(g), el('span', {}, g.name));
+    grid.append(item);
+    return item;
+  });
+  const playBtn = el('button', {
+    type: 'button', class: 'primary edits', hidden: true,
+    onclick: () => {
+      if (!chosenGame) return;
+      state.newMatch = { gameId: chosenGame.id, playerIds: [] };
+      close();
+      goto('newMatch');
+    },
+  }, T('Jouer'));
+  const spinBtn = el('button', { type: 'button', onclick: spin }, T('Relancer'));
+  const closeBtn = el('button', { type: 'button', onclick: close }, T('Fermer'));
+  const sheet = el('div', { class: 'sheet' },
+    title, sub, grid,
+    el('div', { class: 'sheet-actions' }, closeBtn, spinBtn, playBtn));
+  const dialog = el('dialog', {
+    class: 'overlay', 'aria-labelledby': 'roulette-title',
+    onclick: e => { if (e.target === dialog) close(); },
+    oncancel: e => { e.preventDefault(); close(); },
+  }, sheet);
+  document.body.append(dialog);
+  dialog.showModal();
+
+  function spin() {
+    clearTimeout(timer);
+    chosenGame = null;
+    playBtn.hidden = true;
+    spinBtn.disabled = true;
+    items.forEach(x => x.classList.remove('spot', 'picked'));
+    const winner = Math.floor(Math.random() * games.length);
+    const hops = fx.calm() ? 0 : Math.max(12, games.length * 3) + winner;
+    const step = i => {
+      if (!dialog.isConnected) return;
+      const idx = i % games.length;
+      items.forEach((x, k) => x.classList.toggle('spot', k === idx));
+      if (i < hops) {
+        fx.sfx('tick'); haptic('light');
+        timer = setTimeout(step, 50 + 230 * (i / hops) ** 3, i + 1);
+        return;
+      }
+      chosenGame = games[winner];
+      items.forEach(x => x.classList.remove('spot'));
+      items[winner].classList.add('picked');
+      fx.hop(items[winner].querySelector('.tile'), { iterations: 2 });
+      fx.sfx('lead'); haptic('success');
+      sub.textContent = T('C’est parti pour {0} !', chosenGame.name);
+      playBtn.textContent = T('Jouer à {0}', chosenGame.name);
+      playBtn.hidden = false;
+      spinBtn.disabled = false;
+    };
+    step(fx.calm() ? winner : 0);
+  }
+  spin();
+}
+
+// Outils de table en cours de partie : 1 dé, 2 dés, pile ou face.
+function openTableTools() {
+  let timer = null;
+  const close = () => {
+    clearTimeout(timer);
+    dialog.classList.add('closing');
+    setTimeout(() => { dialog.close(); dialog.remove(); }, fx.calm() ? 0 : 160);
+  };
+  const stage = el('div', { class: 'tool-stage', role: 'status', 'aria-live': 'polite' },
+    el('div', { class: 'tool-sub' }, T('Choisis un tirage ci-dessous')));
+  const roll = mode => {
+    clearTimeout(timer);
+    const steps = fx.calm() ? 1 : 9;
+    fx.sfx('roll'); haptic('light');
+    const draw = i => {
+      if (!dialog.isConnected) return;
+      if (mode === 'coin') {
+        const heads = Math.random() < 0.5;
+        const faceNode = el('div', { class: 'coin-face' }, heads ? T('Pile') : T('Face'));
+        stage.replaceChildren(faceNode, el('div', { class: 'tool-sub' }, i === steps ? T('Résultat du tirage') : '…'));
+        if (i === steps) { fx.hop(faceNode); fx.sfx('lead'); haptic('success'); }
+      } else {
+        const count = mode === '2d6' ? 2 : 1;
+        const vals = Array.from({ length: count }, () => 1 + Math.floor(Math.random() * 6));
+        const diceWrap = el('div', { class: 'tool-dice' }, ...vals.map(v => el('div', { class: 'die-face' }, String(v))));
+        const subTxt = count === 2 ? T('Total : {0}', vals[0] + vals[1]) : (i === steps ? T('Résultat du dé') : '…');
+        stage.replaceChildren(diceWrap, el('div', { class: 'tool-sub' }, subTxt));
+        if (i === steps) {
+          diceWrap.querySelectorAll('.die-face').forEach(d => fx.hop(d));
+          fx.sfx('lead'); haptic('success');
+        }
+      }
+      if (i < steps) timer = setTimeout(draw, 45 + i * 22, i + 1);
+    };
+    draw(1);
+  };
+  const sheet = el('div', { class: 'sheet' },
+    el('h2', { id: 'tools-title' }, T('Dés et pile ou face')),
+    stage,
+    el('div', { class: 'sheet-actions' },
+      el('button', { type: 'button', class: 'primary', onclick: () => roll('1d6') }, T('1 dé')),
+      el('button', { type: 'button', class: 'primary', onclick: () => roll('2d6') }, T('2 dés')),
+      el('button', { type: 'button', onclick: () => roll('coin') }, T('Pile ou face')),
+      el('button', { type: 'button', onclick: close }, T('Fermer'))));
+  const dialog = el('dialog', {
+    class: 'overlay', 'aria-labelledby': 'tools-title',
+    onclick: e => { if (e.target === dialog) close(); },
+    oncancel: e => { e.preventDefault(); close(); },
+  }, sheet);
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+// Génère une carte-souvenir PNG du podium sur un <canvas> 2x.
+async function renderShareCardBlob(m, game, players, rankedPids, totals, awards) {
+  const W = 720, H = 900;
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  // Fond tapis vert
+  ctx.fillStyle = '#103d39';
+  ctx.fillRect(0, 0, W, H);
+  const glow = ctx.createRadialGradient(W * 0.85, H * 0.14, 10, W * 0.85, H * 0.14, 420);
+  glow.addColorStop(0, 'rgba(44,117,101,0.9)');
+  glow.addColorStop(1, 'rgba(16,61,57,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+
+  // En-tête
+  ctx.fillStyle = '#ddfa76';
+  ctx.font = '700 20px "Bricolage", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(T('Scores Famille').toUpperCase(), W / 2, 64);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '800 50px "Bricolage", system-ui, sans-serif';
+  ctx.fillText(game.name.slice(0, 26), W / 2, 126);
+
+  ctx.fillStyle = '#cbe0da';
+  ctx.font = '600 22px system-ui, sans-serif';
+  ctx.fillText(`${fmtDate(m.endedAt || m.startedAt)} · ${T('{0} manche(s)', m.rounds.length)}`, W / 2, 166);
+
+  // Podium (jusqu'à 3)
+  const top3 = rankedPids.filter(id => totals[id] != null).slice(0, 3);
+  const slotX = top3.length === 2 ? [W * 0.36, W * 0.64] : [W * 0.5, W * 0.24, W * 0.76];
+  const heights = [190, 140, 108];
+  const blockColors = ['#ddfa76', '#bcb1fc', '#ff9b77'];
+  const baseY = 470;
+  top3.forEach((pid, i) => {
+    const x = slotX[i], h = heights[i], w = 156;
+    const rank = top3.findIndex(id => totals[id] === totals[pid]) + 1;
+    // Bloc
+    ctx.fillStyle = blockColors[i];
+    ctx.beginPath();
+    ctx.roundRect(x - w / 2, baseY - h, w, h, [20, 20, 8, 8]);
+    ctx.fill();
+    // Rang & points
+    ctx.fillStyle = '#103d39';
+    ctx.font = '800 46px "Bricolage", system-ui, sans-serif';
+    ctx.fillText(String(rank), x, baseY - h + 56);
+    ctx.font = '700 24px system-ui, sans-serif';
+    ctx.fillText(T('{0} pts', totals[pid]), x, baseY - h + 92);
+    // Pastille avatar + nom
+    ctx.fillStyle = ui.playerTint(players[pid], state.db.players.indexOf(players[pid]));
+    ctx.beginPath();
+    ctx.arc(x, baseY - h - 74, i === 0 ? 34 : 26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#203936';
+    ctx.font = `800 ${i === 0 ? 28 : 22}px "Bricolage", system-ui, sans-serif`;
+    ctx.fillText((players[pid]?.name || '?').slice(0, 2).toUpperCase(), x, baseY - h - (i === 0 ? 64 : 66));
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 24px "Bricolage", system-ui, sans-serif';
+    ctx.fillText((players[pid]?.name || '?').slice(0, 14), x, baseY - h - 18);
+  });
+
+  // Mini-courbe d'évolution si >= 2 manches
+  let cursorY = 515;
+  if (m.rounds.length >= 2) {
+    const chartX = 72, chartW = W - 144, chartH = 140;
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.beginPath();
+    ctx.roundRect(chartX - 16, cursorY - 12, chartW + 32, chartH + 24, 20);
+    ctx.fill();
+    const inks = ui.distinctInks(m.playerIds.map(id => inkOf(players[id])));
+    const series = m.playerIds.map((id, i) => {
+      let tot = 0;
+      return { color: inks[i], pts: m.rounds.map(r => (tot += Number(r.scores[id] ?? 0))) };
+    });
+    let min = 0, max = 0;
+    for (const s of series) for (const v of s.pts) { min = Math.min(min, v); max = Math.max(max, v); }
+    for (const s of series) {
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      s.pts.forEach((v, idx) => {
+        const px = chartX + idx * chartW / (s.pts.length - 1);
+        const py = cursorY + chartH - ((v - min) / (max - min || 1)) * chartH;
+        if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      });
+      ctx.stroke();
+    }
+    cursorY += chartH + 46;
+  }
+
+  // Titres de soirée ou classement complet
+  ctx.textAlign = 'center';
+  if (awards.length) {
+    ctx.fillStyle = '#ddfa76';
+    ctx.font = '700 22px system-ui, sans-serif';
+    awards.forEach((a, idx) => {
+      ctx.fillText(a.summary, W / 2, cursorY + idx * 36);
+    });
+    cursorY += awards.length * 36 + 18;
+  }
+  const rest = rankedPids.slice(3).filter(id => totals[id] != null);
+  if (rest.length) {
+    ctx.fillStyle = '#cbe0da';
+    ctx.font = '600 20px system-ui, sans-serif';
+    ctx.fillText(rest.map(id => `${players[id]?.name || '?'} : ${totals[id]}`).join(' · '), W / 2, Math.min(H - 42, cursorY + 12));
+  }
+
+  return new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
 }
 
 let lastSlot = 0;
@@ -824,6 +1068,10 @@ function renderTopbar() {
       el('label', {}, T('Animations'), el('input', {
         type: 'checkbox', class: 'switch', checked: fx.animationsEnabled(),
         onchange: e => { fx.setAnimations(e.target.checked); fx.pop(e.target); },
+      })),
+      el('label', {}, T('Sons'), el('input', {
+        type: 'checkbox', class: 'switch', checked: fx.soundsEnabled(),
+        onchange: e => { fx.setSounds(e.target.checked); if (e.target.checked) fx.sfx('tap'); fx.pop(e.target); },
       })),
       el('button', { onclick: () => {
         if (state.pendingSave || state.saving) return showToast(T('Attends la fin de la synchronisation.'), 2600);
@@ -966,6 +1214,7 @@ function renderHome(screen) {
   const hero = el('div', { class: 'hero' }, ui.cards());
   featured.append(hero);
   const open = m => goto('match', { matchId: m.id });
+  const canRoulette = state.db.games.length >= 2 && state.db.players.length >= 2;
   if (ongoing.length) {
     const m = ongoing[0], game = games[m.gameId];
     const rule = endRuleOfMatch(m, game || { end: { type: 'manual' } });
@@ -981,6 +1230,14 @@ function renderHome(screen) {
         ...m.playerIds.map(id => portrait(players[id], { size: 34, crowned: leading.includes(id), mood: leading.includes(id) ? 'happy' : null }))),
       el('button', { onclick: () => open(m) }, canEdit() ? T('Reprendre') : T('Voir la partie'), ui.icon('go'))
     );
+    if (canRoulette) {
+      const actions = el('div', { class: 'home-actions' });
+      create.before(actions);
+      actions.append(create, el('button', {
+        type: 'button', class: 'roulette-btn', title: T('À quoi on joue ?'),
+        onclick: openGameRoulette,
+      }, ui.icon('dice'), T('Au hasard')));
+    }
   } else {
     hero.append(el('span', { class: 'eyebrow' }, T('Scores Famille')), el('h2', {}, T('On joue ?')));
     hero.append(create);
@@ -989,6 +1246,10 @@ function renderHome(screen) {
       hero.append(el('p', {}, T('Ajoute un jeu et au moins deux joueurs pour commencer.')),
         el('button', { class: 'edits', onclick: () => goto(state.db.players.length < 2 ? 'players' : 'games') },
           state.db.players.length < 2 ? T('Ajouter des joueurs') : T('Ajouter un jeu'), ui.icon('go')));
+    } else if (canRoulette) {
+      featured.after(el('div', { class: 'home-actions' }, el('button', {
+        type: 'button', class: 'roulette-btn', style: 'flex:1;', onclick: openGameRoulette,
+      }, ui.icon('dice'), T('À quoi on joue ?'))));
     }
   }
   const firstSteps = guide.checklist();
@@ -1001,7 +1262,7 @@ function renderHome(screen) {
     const detail = m.status === 'finished' ? fmtDate(m.endedAt || m.startedAt) + ' · ' + result :
       T('En cours · {0}', m.playerIds.map(id => players[id]?.name).join(', '));
     return el('button', { class: 'summary', onclick: () => open(m) },
-      ui.gameTile(state.db.games.indexOf(game)),
+      tileOf(game),
       el('span', {}, el('strong', {}, game?.name || T('Jeu inconnu')), el('small', {}, detail)), ui.icon('next'));
   }
   if (ongoing.length > 1) v.querySelector('#ongoing-list').append(
@@ -1070,7 +1331,7 @@ function renderNewMatch(screen) {
     const chosen = g.id === state.newMatch.gameId;
     const b = el('button', { type: 'button', class: 'game-card' + (chosen ? ' on' : ''), 'aria-pressed': String(chosen),
       onclick: () => {
-        haptic('light');
+        haptic('light'); fx.sfx('tap');
         state.newMatch.gameId = g.id;
         for (const other of picker.children) {
           other.classList.toggle('on', other === b);
@@ -1078,7 +1339,7 @@ function renderNewMatch(screen) {
         }
         fx.animate(b.querySelector('.tile'), [{ transform: 'rotate(-200deg) scale(.7)' }, { transform: 'none' }], { duration: 520 });
         renderGameConfig();
-      } }, ui.gameTile(i), el('span', {}, g.name));
+      } }, tileOf(g), el('span', {}, g.name));
     picker.append(b);
     // Une revanche peut porter sur un jeu hors de la zone visible du carrousel.
     if (chosen && i > 2) requestAnimationFrame(() => { picker.scrollLeft = b.offsetLeft - 16; });
@@ -1285,7 +1546,8 @@ function isFinished(m, game) {
     return m.rounds.length >= rule.value;
   } else if (rule.type === 'threshold') {
     const totals = stats.totalsOfMatch(m);
-    return Object.values(totals).some(t => game.scoreDir === 'low' ? t >= rule.value : t >= rule.value);
+    // Le seuil se franchit à la hausse quel que soit le sens gagnant (ex. Skyjo 100, 6 qui prend 66).
+    return Object.values(totals).some(t => t >= rule.value);
   }
   return false;
 }
@@ -1325,11 +1587,12 @@ function drawStarter(list, players, button) {
   const step = i => {
     if (!list.isConnected) return;
     rows.forEach((row, k) => row.classList.toggle('spot', k === i % rows.length));
-    if (i < hops) { haptic('light'); setTimeout(step, 55 + 240 * (i / hops) ** 3, i + 1); return; }
+    if (i < hops) { fx.sfx('tick'); haptic('light'); setTimeout(step, 55 + 240 * (i / hops) ** 3, i + 1); return; }
     const row = rows[winner];
     rows.forEach(other => other.classList.remove('spot'));
     row.classList.add('starts');
     fx.hop(row.querySelector('.portrait'), { iterations: 2 });
+    fx.sfx('lead');
     haptic('success');
     showToast(T('{0} commence !', players[row.dataset.pid]?.name || '?'), 2600);
     button.disabled = false;
@@ -1355,6 +1618,24 @@ function roundComment(m, game, n, leadersBefore, corrected) {
   return T('Manche {0} enregistrée', n);
 }
 
+function describeAward(award, players) {
+  const who = players[award.pid]?.name || '?';
+  if (award.type === 'comeback') {
+    return { icon: '🚀', label: T('Remontada'), who, detail: T('−{0} pts rattrapés', award.value),
+      summary: `🚀 ${T('Remontada')} · ${who}` };
+  }
+  if (award.type === 'peak') {
+    return { icon: '⚡', label: T('Coup d’éclat'), who, detail: T('{0} pts (#{1})', award.value, award.roundN),
+      summary: `⚡ ${T('Coup d’éclat')} · ${who} (${award.value})` };
+  }
+  if (award.type === 'steady') {
+    return { icon: '🎯', label: T('Métronome'), who, detail: T('écart {0} pts', award.value),
+      summary: `🎯 ${T('Métronome')} · ${who}` };
+  }
+  return { icon: '🎢', label: T('Montagnes russes'), who, detail: T('amplitude {0} pts', award.value),
+    summary: `🎢 ${T('Montagnes russes')} · ${who}` };
+}
+
 function renderMatch(screen) {
   drive.setPollInterval(5000); // check remote changes every 5 seconds during play
   const m = state.db.matches.find(x => x.id === state.currentMatchId);
@@ -1373,7 +1654,13 @@ function renderMatch(screen) {
 
   v.querySelector('#m-back').replaceChildren(ui.icon('back'));
   v.querySelector('#m-back').onclick = () => { clearLockRefresh(); goto('home'); };
+  const actions = v.querySelector('.match-actions');
   if (m.status === 'ongoing') {
+    const toolsBtn = el('button', {
+      type: 'button', title: T('Dés et pile ou face'), 'aria-label': T('Dés et pile ou face'),
+      onclick: openTableTools,
+    }, ui.icon('dice'));
+    actions.insertBefore(toolsBtn, actions.firstChild);
     const btn = v.querySelector('#m-end-manual');
     btn.hidden = false;
     btn.onclick = () => {
@@ -1382,7 +1669,6 @@ function renderMatch(screen) {
     };
   }
   // Delete button — added dynamically
-  const actions = v.querySelector('.match-actions');
   const delBtn = el('button', {
     class: 'danger edits', title: T('Supprimer la partie'),
     onclick: () => deleteMatch(m.id),
@@ -1548,12 +1834,18 @@ function renderMatch(screen) {
     const names = wins.map(p => players[p]?.name).join(' & ');
     // Vraie fin de partie, ici ou sur un autre appareil ; pas une consultation de l’historique.
     const fresh = !_celebratedMatches.has(m.id) && Date.now() - Date.parse(m.endedAt) < 120000;
+    const matchRecord = stats.matchRecordBreak(state.db, m, game);
+    const awards = stats.matchAwards(m, game).map(a => describeAward(a, players));
     wb.append(el('div', { class: 'eyebrow' }, T('Résultat final')),
       el('h2', {}, !wins.length ? T('Aucun score') : wins.length > 1 ? T('{0} à égalité !', names) : T('{0} gagne !', names)));
     if (wins.length) {
       const chasers = rankedPids.filter(id => totals[id] != null && !wins.includes(id));
       const gap = chasers.length ? Number(Math.abs(totals[chasers[0]] - totals[wins[0]]).toFixed(8)) : 0;
       wb.append(el('p', {}, T('{0} pts', totals[wins[0]]) + (gap ? ' · ' + T('{0} d’écart avec {1}', gap, players[chasers[0]]?.name || '?') : '')));
+      if (matchRecord) {
+        wb.append(el('div', { class: 'record-pill' },
+          T('🏆 Nouveau record sur {0} : {1} ({2} pts)', game.name, players[matchRecord.pid]?.name || '?', matchRecord.total)));
+      }
       const ranks = rankedPids.filter(id => totals[id] != null).slice(0, 3)
         .map((pid, i, list) => ({ pid, value: T('{0} pts', totals[pid]),
           rank: list.findIndex(id => totals[id] === totals[pid]) + 1 }));
@@ -1561,26 +1853,52 @@ function renderMatch(screen) {
       if (fresh) stage.classList.add('rise');
       wb.append(stage);
       const champion = stage.querySelector('.step-1 .portrait');
-      champion.onclick = () => { haptic('light'); fx.hop(champion); fx.confetti(); };
+      champion.onclick = () => { haptic('light'); fx.sfx('win'); fx.hop(champion); fx.confetti(); };
+      if (awards.length) {
+        wb.append(el('div', { class: 'awards' }, ...awards.map(a =>
+          el('span', { class: 'award-pill' }, a.icon + ' ', el('strong', {}, a.label), ` · ${a.who} (${a.detail})`))));
+      }
     }
     const bannerActions = el('div', { style: 'display:flex; gap:8px; justify-content:center; margin-top:12px; flex-wrap:wrap;' });
     bannerActions.appendChild(el('button', {
       class: 'edits', onclick: () => duplicateMatch(m),
     }, T('Revanche')));
+    const shareText = [game.name, ...rankedPids.map(id =>
+      T('{0} · {1} pts', (players[id]?.name || '?'), (totals[id] ?? '–'))), ...awards.map(a => a.summary)].join('\n');
+    if (wins.length) {
+      bannerActions.append(el('button', { onclick: async () => {
+        try {
+          const blob = await renderShareCardBlob(m, game, players, rankedPids, totals, awards);
+          const fileName = `scores-${game.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'partie'}.png`;
+          const file = blob ? new File([blob], fileName, { type: 'image/png' }) : null;
+          if (file && navigator.share && navigator.canShare?.({ files: [file] })) {
+            await navigator.share({ files: [file], text: shareText });
+            return;
+          }
+          if (blob) {
+            const url = URL.createObjectURL(blob);
+            const a = el('a', { href: url, download: fileName });
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            showToast(T('Carte souvenir enregistrée'));
+            return;
+          }
+        } catch (e) { if (e.name === 'AbortError') return; }
+        if (navigator.share) { try { await navigator.share({ text: shareText }); } catch (_) {} }
+      } }, T('Carte souvenir')));
+    }
     if (navigator.share || navigator.clipboard) {
       bannerActions.append(el('button', { onclick: async () => {
-        const text = [game.name, ...rankedPids.map(id =>
-          T('{0} · {1} pts', (players[id]?.name || '?'), (totals[id] ?? '–')))].join('\n');
         try {
-          if (navigator.share) await navigator.share({ text });
-          else { await navigator.clipboard.writeText(text); showToast(T('Résultat copié')); }
-        } catch (e) { if (e.name !== 'AbortError') showText({ title: T('Copier le résultat'), text: T('Sélectionne le texte pour le copier.'), label: T('Résultat'), value: text }); }
+          if (navigator.share) await navigator.share({ text: shareText });
+          else { await navigator.clipboard.writeText(shareText); showToast(T('Résultat copié')); }
+        } catch (e) { if (e.name !== 'AbortError') showText({ title: T('Copier le résultat'), text: T('Sélectionne le texte pour le copier.'), label: T('Résultat'), value: shareText }); }
       } }, navigator.share ? T('Partager') : T('Copier le résultat')));
     }
     bannerActions.appendChild(el('button', {
       class: 'edits', onclick: async () => {
         if (!await ask({ title: T('Rouvrir la partie ?'), text: T('Tu pourras ajouter des manches. Pour la finir, il faudra toucher « Terminer ».'),
-          picture: ui.gameTile(state.db.games.findIndex(g => g.id === m.gameId)), action: T('Rouvrir') })) return;
+          picture: tileOf(game), action: T('Rouvrir') })) return;
         const current = matchById(m.id);
         if (!current) { render(); return; }
         if (!mayEdit()) return;
@@ -1601,7 +1919,7 @@ function renderMatch(screen) {
       _celebratedMatches.add(m.id);
       haptic('success');
       setTimeout(() => {
-        if (state.currentScreen === 'match' && state.currentMatchId === m.id) fx.confetti();
+        if (state.currentScreen === 'match' && state.currentMatchId === m.id) { fx.sfx('win'); fx.confetti(); }
       }, 1150);
     }
     return;
@@ -1663,7 +1981,7 @@ function renderEntry(host, m, game, n, players, prefill = null) {
   host.append(el('div', { class: 'section-title' },
     el('h2', {}, prefill ? T('Corriger la manche {0}', n) : T('Manche {0}', n)),
     el('button', { onclick: cancel }, T('Annuler'))),
-    el('p', {}, T('{0} · Dans l’ordre de la table', game.name)), form);
+    el('p', {}, T('{0} · Dans l’ordre de la table (tu peux taper 12+8)', game.name)), form);
   const inputs = [], avatars = [];
   // Les visages réagissent dès que deux scores sont comparables.
   const react = () => {
@@ -1709,20 +2027,42 @@ function renderEntry(host, m, game, n, players, prefill = null) {
       input.classList.remove('warn-empty');
       warning.hidden = true;
       const score = parseScore(input.value);
-      preview.textContent = T('{0} pts', base + (Number.isFinite(score) ? ' → ' + Number((base + score).toFixed(8)) : ''));
+      const isExpr = /[+-]/.test(input.value.trim().slice(1));
+      const exprHint = isExpr && Number.isFinite(score) ? `= ${score} · ` : '';
+      preview.textContent = exprHint + T('{0} pts', base + (Number.isFinite(score) ? ' → ' + Number((base + score).toFixed(8)) : ''));
       if (inputs.length === m.playerIds.length) react();
     };
+    const zero = el('button', {
+      type: 'button', class: 'zero-btn', 'aria-label': T('Mettre zéro à {0}', label), title: '0',
+      onclick: () => {
+        input.value = '0';
+        input.oninput();
+        fx.sfx('tap'); haptic('light'); fx.pop(zero, { duration: 240 });
+        const nextEmpty = inputs.slice(i + 1).find(x => !x.value.trim());
+        if (nextEmpty) nextEmpty.focus();
+      },
+    }, '0');
+    const plus = el('button', {
+      type: 'button', class: 'zero-btn', 'aria-label': T('Ajouter une valeur à {0}', label), title: '+',
+      onclick: () => {
+        if (input.value.trim() && !/[+-]\s*$/.test(input.value)) input.value += '+';
+        input.oninput();
+        input.focus();
+        fx.sfx('tap');
+      },
+    }, '+');
     const sign = el('button', {
       type: 'button', class: 'sign-toggle', 'aria-label': T('Inverser le signe de {0}', label),
       onclick: () => {
         input.value = input.value.startsWith('-') ? input.value.slice(1) : '-' + input.value;
         input.oninput();
         input.focus();
+        fx.sfx('tap');
         fx.animate(sign.firstElementChild, [{ transform: 'rotate(-180deg)' }, { transform: 'none' }], { duration: 360 });
       },
     }, el('span', {}, '±'));
     form.append(el('div', { class: 'entry-row' }, avatarBox,
-      el('label', { for: input.id }, label, preview), sign, input));
+      el('label', { for: input.id }, label, preview), el('div', { class: 'entry-tools' }, zero, plus, sign), input));
   }
   form.append(warning, el('div', { class: 'form-actions' },
     el('button', { id: 'submit-round', type: 'submit', class: 'primary' }, ui.icon('check'), T('Valider la manche'))));
@@ -1732,9 +2072,15 @@ function renderEntry(host, m, game, n, players, prefill = null) {
   }, 50);
 }
 
+// Accepte un nombre simple ou une somme/différence rapide (ex. « 12+8+5 » ou « -2+7 »).
 function parseScore(raw) {
-  const value = raw.trim().replace(',', '.');
-  return /^-?(?:\d+\.?\d*|\.\d+)$/.test(value) ? Number(value) : NaN;
+  const value = raw.trim().replace(/,/g, '.').replace(/−/g, '-');
+  if (!value) return NaN;
+  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:\s*[+-]\s*(?:\d+\.?\d*|\.\d+))*$/.test(value)) return NaN;
+  const terms = value.replace(/\s+/g, '').match(/[+-]?(?:\d+\.?\d*|\.\d+)/g);
+  if (!terms) return NaN;
+  const sum = terms.reduce((acc, term) => acc + Number(term), 0);
+  return Number.isFinite(sum) ? Number(sum.toFixed(8)) : NaN;
 }
 
 function submitRound(matchId, n, host, allowBlanks = false) {
@@ -1769,7 +2115,7 @@ function submitRound(matchId, n, host, allowBlanks = false) {
       } }, T('Ignorer les cases vides')));
     if (!allowBlanks) {
       blanks.forEach(input => { input.classList.add('warn-empty'); fx.shake(input); });
-      haptic('error');
+      fx.sfx('error'); haptic('error');
       blanks[0].focus();
       return;
     }
@@ -1779,7 +2125,7 @@ function submitRound(matchId, n, host, allowBlanks = false) {
     warning.textContent = T('Indique un score pour chacun, même si c’est 0.');
     warning.hidden = false;
     invalid.forEach(fx.shake);
-    haptic('error');
+    fx.sfx('error'); haptic('error');
     invalid[0].focus();
     return;
   }
@@ -1800,9 +2146,22 @@ function submitRound(matchId, n, host, allowBlanks = false) {
   if (document.activeElement && document.activeElement !== document.body) {
     document.activeElement.blur();
   }
+  const roundRecord = !existing ? stats.roundRecordBreak(state.db, m, game, n) : null;
+  const leadersAfter = stats.winnersOfMatch(m, game);
+  const leadChanged = leadersAfter.length === 1 && leadersBefore.length > 0 && !leadersBefore.includes(leadersAfter[0]);
   render();
   // En fin de partie, le podium parle de lui-même.
-  if (m.status === 'ongoing') showToast(roundComment(m, game, n, leadersBefore, !!existing), 2400);
+  if (m.status === 'ongoing') {
+    if (roundRecord) {
+      const who = state.db.players.find(p => p.id === roundRecord.pid)?.name || '?';
+      fx.sfx('record');
+      fx.confetti({ count: 48 });
+      showToast(T('🏆 Nouveau record ! {0} marque {1} pts', who, roundRecord.score), 3000);
+    } else {
+      fx.sfx(leadChanged ? 'lead' : 'round');
+      showToast(roundComment(m, game, n, leadersBefore, !!existing), 2400);
+    }
+  }
   window.scrollTo(0, 0);
 }
 
@@ -1893,6 +2252,7 @@ function renderPlayers(screen) {
         if (!mayEdit()) return;
         p.avatar = ((p.avatar ?? state.db.players.indexOf(p)) + 1) % ui.LOOKS;
         cycle.replaceChildren(face(p));
+        fx.sfx('tap'); haptic('light');
         fx.animate(cycle.firstElementChild, [{ transform: 'rotate(-140deg) scale(.5)' }, { transform: 'none' }], { duration: 480 });
         scheduleSave();
       } }, face(p));
@@ -1937,10 +2297,11 @@ function renderPlayers(screen) {
 // ---------- Games screen ----------
 
 // Build a reusable form for a game (used in add and edit). Returns DOM element.
-// `initial` is a game object (or empty defaults). `onSave({name, scoreDir, end})` and `onCancel()`.
+// `initial` is a game object (or empty defaults). `onSave({name, scoreDir, end, tile})` and `onCancel()`.
 function gameFormElement(initial, onSave, onCancel) {
+  const defaultTile = Number.isInteger(initial?.tile) ? initial.tile : (state.db.games.length % ui.TILES);
   const defaults = {
-    name: '', scoreDir: 'low', end: { type: 'threshold', value: 100 },
+    name: '', scoreDir: 'low', end: { type: 'threshold', value: 100 }, tile: defaultTile,
     ...initial,
   };
   const wrap = el('div', { class: 'game-form' });
@@ -1949,6 +2310,28 @@ function gameFormElement(initial, onSave, onCancel) {
   const nameInp = el('input', { type: 'text', value: defaults.name, placeholder: T('Ex. Skyjo') });
   wrap.appendChild(el('div', { class: 'form-row' },
     el('label', {}, T('Nom du jeu'), nameInp)
+  ));
+
+  // Game tile icon picker
+  let pickedTile = Number.isInteger(defaults.tile) ? defaults.tile : defaultTile;
+  const tilePicker = el('div', { class: 'tile-picker', role: 'group', 'aria-label': T('Icône du jeu') });
+  for (let i = 0; i < ui.TILES; i++) {
+    const btn = el('button', {
+      type: 'button', class: i === pickedTile ? 'on' : '', 'aria-pressed': String(i === pickedTile),
+      onclick: () => {
+        pickedTile = i;
+        fx.sfx('tap'); haptic('light');
+        [...tilePicker.children].forEach((b, idx) => {
+          b.classList.toggle('on', idx === i);
+          b.setAttribute('aria-pressed', String(idx === i));
+        });
+        fx.pop(btn.firstElementChild, { duration: 280 });
+      },
+    }, ui.gameTile(i));
+    tilePicker.append(btn);
+  }
+  wrap.appendChild(el('div', { class: 'form-row' },
+    el('div', { style: 'width:100%;' }, el('span', { class: 'label' }, T('Icône du jeu')), tilePicker)
   ));
 
   // Score direction — radio chips
@@ -2027,7 +2410,7 @@ function gameFormElement(initial, onSave, onCancel) {
       if (!isFinite(n) || n <= 0) return showErr(T('Valeur de fin de partie invalide.'));
       end.value = n;
     }
-    onSave({ name, scoreDir, end });
+    onSave({ name, scoreDir, end, tile: pickedTile });
   }}, T('Enregistrer')));
   wrap.appendChild(actions);
 
@@ -2048,9 +2431,9 @@ function renderGames(screen) {
       const editCard = el('div', { class: 'card', style: 'background:var(--bg);' });
       editCard.appendChild(el('h3', {}, T('Modifier {0}', g.name)));
       editCard.appendChild(gameFormElement(g,
-        ({ name, scoreDir, end }) => {
+        ({ name, scoreDir, end, tile }) => {
           if (!mayEdit()) return;
-          g.name = name; g.scoreDir = scoreDir; g.end = end;
+          g.name = name; g.scoreDir = scoreDir; g.end = end; g.tile = tile;
           renderGames._editingId = null;
           scheduleSave(); render();
         },
@@ -2064,7 +2447,19 @@ function renderGames(screen) {
     const usedCount = state.db.matches.filter(m => m.gameId === g.id).length;
     const isUsed = () => state.db.matches.some(m => m.gameId === g.id) || trashEntries().some(r => r.match.gameId === g.id);
     const row = el('div', { class: 'row' });
-    row.append(ui.gameTile(state.db.games.indexOf(g)));
+    const cycleTile = el('button', {
+      type: 'button', class: 'tile-btn', title: T('Changer l’icône de {0}', g.name),
+      onclick: () => {
+        if (!mayEdit()) return;
+        const currentTile = Number.isInteger(g.tile) ? g.tile : state.db.games.indexOf(g);
+        g.tile = (currentTile + 1) % ui.TILES;
+        cycleTile.replaceChildren(tileOf(g));
+        fx.sfx('tap'); haptic('light');
+        fx.animate(cycleTile.firstElementChild, [{ transform: 'rotate(-160deg) scale(.65)' }, { transform: 'none' }], { duration: 460 });
+        scheduleSave();
+      },
+    }, tileOf(g));
+    row.append(cycleTile);
     row.appendChild(el('div', { class: 'nm' },
       el('div', {}, g.name),
       el('small', {}, `${g.scoreDir === 'low' ? T('bas gagne') : T('haut gagne')} · ${desc} · ${T('{0} partie(s)', usedCount)}`)
@@ -2077,7 +2472,7 @@ function renderGames(screen) {
         class: 'danger edits', title: T('Supprimer ce jeu'),
         onclick: async () => {
           if (!await ask({ title: T('Supprimer {0} ?', g.name), text: T('Aucune partie n’utilise ce jeu.'),
-            picture: ui.gameTile(state.db.games.findIndex(x => x.id === g.id)), action: T('Supprimer'), danger: true })) return;
+            picture: tileOf(g), action: T('Supprimer'), danger: true })) return;
           if (isUsed()) { render(); return; }
           if (!mayEdit()) return;
           state.db.games = state.db.games.filter(x => x.id !== g.id);
@@ -2094,11 +2489,11 @@ function renderGames(screen) {
     const addCard = el('div', { class: 'card', style: 'background:var(--bg);' });
     addCard.appendChild(el('h3', {}, T('Nouveau jeu')));
     addCard.appendChild(gameFormElement(null,
-      ({ name, scoreDir, end }) => {
+      ({ name, scoreDir, end, tile }) => {
         if (!mayEdit()) return;
         state.db.games.push({
           id: 'g_' + Math.random().toString(36).slice(2, 10),
-          name, scoreDir, end,
+          name, scoreDir, end, tile,
         });
         renderGames._adding = false;
         scheduleSave(); render();
@@ -2130,7 +2525,7 @@ function renderStats(screen) {
   recompute();
 }
 
-function playerRanking(rows, players) {
+function playerRanking(rows, players, activeStreaks = {}) {
   const columns = [
     ['name', T('Joueur')], ['played', T('Parties')], ['wins', T('Victoires')],
     ['winRate', T('Taux')], ['avg', T('Moy.')], ['best', T('Meilleur')], ['worst', T('Pire')],
@@ -2157,15 +2552,18 @@ function playerRanking(rows, players) {
       if (a[key] == null || b[key] == null) return Number(a[key] == null) - Number(b[key] == null);
       return direction * (a[key] - b[key]);
     });
-    body.replaceChildren(...ordered.map(r => el('tr', {},
-      el('td', {}, name(r)),
-      el('td', {}, String(r.played)),
-      el('td', {}, String(r.wins)),
-      el('td', {}, (r.winRate * 100).toFixed(0) + '%'),
-      el('td', {}, r.avg.toFixed(1)),
-      el('td', {}, r.best == null ? '–' : String(r.best)),
-      el('td', {}, r.worst == null ? '–' : String(r.worst)),
-    )));
+    body.replaceChildren(...ordered.map(r => {
+      const st = activeStreaks[r.pid] || 0;
+      return el('tr', {},
+        el('td', {}, name(r), st >= 2 ? el('span', { class: 'streak-tag', title: T('Série en cours') }, `🔥${st}`) : null),
+        el('td', {}, String(r.played)),
+        el('td', {}, String(r.wins)),
+        el('td', {}, (r.winRate * 100).toFixed(0) + '%'),
+        el('td', {}, r.avg.toFixed(1)),
+        el('td', {}, r.best == null ? '–' : String(r.best)),
+        el('td', {}, r.worst == null ? '–' : String(r.worst)),
+      );
+    }));
   }
 
   for (const [key, label] of columns) {
@@ -2221,8 +2619,41 @@ function drawStats(host, filt) {
     podium.append(stage);
     host.append(podium);
   }
+
+  // Séries & Rivalités
+  const highlights = stats.streaksAndRivals(state.db, filt);
+  const highlightRows = [];
+  const hot = Object.entries(highlights.current).filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]);
+  if (hot.length) {
+    const [pid, n] = hot[0];
+    highlightRows.push(el('div', { class: 'highlight-row' },
+      face(players[pid], 30, 'happy'),
+      el('span', {}, el('strong', {}, players[pid]?.name || '?'), ' · ', T('en feu')),
+      el('small', {}, T('🔥 {0} de suite', n))));
+  }
+  const bestStreak = Object.entries(highlights.best).filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]);
+  if (bestStreak.length && (!hot.length || bestStreak[0][0] !== hot[0][0] || bestStreak[0][1] > hot[0][1])) {
+    const [pid, n] = bestStreak[0];
+    highlightRows.push(el('div', { class: 'highlight-row' },
+      face(players[pid], 30),
+      el('span', {}, el('strong', {}, players[pid]?.name || '?'), ' · ', T('plus longue série')),
+      el('small', {}, T('🏆 {0} victoires', n))));
+  }
+  for (const r of highlights.rivalries.slice(0, 2)) {
+    const nameA = players[r.a]?.name || '?', nameB = players[r.b]?.name || '?';
+    highlightRows.push(el('div', { class: 'highlight-row' },
+      el('span', {}, r.tight ? '⚔️ ' : '🥊 ', el('strong', {}, `${nameA} vs ${nameB}`),
+        r.tight ? ' · ' + T('duel serré') : ''),
+      el('small', {}, `${r.winsA}–${r.winsB}`)));
+  }
+  if (highlightRows.length) {
+    host.appendChild(el('div', { class: 'card' },
+      el('h3', { style: 'margin-top:0;' }, T('Séries et rivalités')),
+      el('div', { class: 'highlights-grid' }, ...highlightRows)));
+  }
+
   rows.sort((a, b) => b.winRate - a.winRate || b.wins - a.wins);
-  host.appendChild(el('div', { class: 'card' }, el('h3', {}, T('Classement')), playerRanking(rows, players)));
+  host.appendChild(el('div', { class: 'card' }, el('h3', {}, T('Classement')), playerRanking(rows, players, highlights.current)));
 
   // Podium per game (only if no game filter)
   if (!filt.gameId) {
@@ -2436,7 +2867,7 @@ function renderTrash(host, games, players) {
       el('progress', { max:30, value:days, style:'width:100%;accent-color:var(--accent);' })));
     card.appendChild(el('div', { class: 'form-actions edits' }, el('button', { class: 'primary', onclick: async () => {
       if (await ask({ title: T('Restaurer cette partie ?'), text: T('Elle retrouvera sa place dans tes parties et dans le palmarès.'),
-        picture: ui.gameTile(state.db.games.findIndex(g => g.id === m.gameId)), action: T('Restaurer') })) restoreMatch(m.id);
+        picture: tileOf(games[m.gameId]), action: T('Restaurer') })) restoreMatch(m.id);
     } }, T('Restaurer')),
     el('button', { class: 'danger', onclick: () => purgeMatch(m.id) }, T('Supprimer définitivement'))));
     host.appendChild(card);

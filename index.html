@@ -122,35 +122,6 @@
   </section>
 </template>
 
-<template id="tpl-games">
-  <section class="games card">
-    <h2>Jeux</h2>
-    <div id="games-list"></div>
-    <hr>
-    <h3>Ajouter un jeu</h3>
-    <div class="form-row">
-      <label>Nom <input id="ng-name"></label>
-      <label>Sens
-        <select id="ng-dir">
-          <option value="low">Bas gagne</option>
-          <option value="high">Haut gagne</option>
-        </select>
-      </label>
-    </div>
-    <div class="form-row">
-      <label>Fin de partie
-        <select id="ng-endtype">
-          <option value="threshold">Seuil atteint</option>
-          <option value="rounds">Nb de manches fixe</option>
-          <option value="manual">Déclaration manuelle</option>
-        </select>
-      </label>
-      <label id="ng-val-wrap">Valeur <input id="ng-val" type="number"></label>
-    </div>
-    <button id="add-game" class="primary">Ajouter ce jeu</button>
-  </section>
-</template>
-
 <template id="tpl-stats">
   <section class="stats"><h2>Palmarès</h2>
     <div class="filters card">
@@ -190,7 +161,7 @@
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="https://apis.google.com/js/api.js" async defer></script>
 <script type="module">
-  const release = new URL(location.href).searchParams.get('_scores_release') || '2.10.3';
+  const release = new URL(location.href).searchParams.get('_scores_release') || '2.11.0';
   const stylesheet = document.querySelector('link[rel="stylesheet"][href="style.css"]');
   if (stylesheet) stylesheet.href = 'style.css?v=' + encodeURIComponent(release);
   import('./app.js?v=' + encodeURIComponent(release)).catch(error => {
