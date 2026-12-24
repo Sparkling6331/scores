@@ -9,11 +9,11 @@ const KEY = 'scores.guide'; // absent : jamais vu · 'run' : en cours · 'off' :
 
 // Les mêmes cibles que dans style.css.
 const TARGETS = ['player:#new-player-name', 'add-game:.games .big', 'save-game:.game-form .primary', 'pick:#nm-players', 'start:#nm-start',
-  'new-match:#btn-new-match', 'enter:.dock button', 'submit:#submit-round', 'trash:[data-mode=trash]', 'resume:.hero button']
+  'new-match:#btn-new-match', 'enter:.dock button', 'submit:#submit-round', 'trash:[data-mode=trash]', 'edit:.rounds tbody tr:first-child .edit-round-btn', 'resume:.hero button']
   .map(t => t.split(/:(.*)/)).map(([name, selector]) => `[data-coach=${name}] ${selector}`).join();
 
 export function createGuide({ el, icon, panels, state, canEdit, goto, matchToShow, fileName }) {
-  let tip = null;   // indication ponctuelle demandée depuis l'aide
+  let tip = null;   // indication ou parcours demandé depuis l'aide
   let shown = '';
   const stored = () => localStorage.getItem(KEY);
 
@@ -29,6 +29,16 @@ export function createGuide({ el, icon, panels, state, canEdit, goto, matchToSho
   const available = () => state.db && !state.demo && canEdit();
   const finished = () => steps().every(s => s.done);
 
+  const addGame = step => document.querySelector('.game-form')
+    ? { step, target: 'save-game', text: 'Donne son nom, dis qui gagne et quand la partie s’arrête. Puis touche « Enregistrer ».' }
+    : { step, target: 'add-game', text: 'Touche « Ajouter un jeu ».' };
+  const pickPlayers = () => state.newMatch.playerIds.length < 2
+    ? { target: 'pick', text: 'Choisis le jeu, puis touche les prénoms dans l’ordre de la table.' }
+    : { target: 'start', text: 'Tout est prêt : touche « Démarrer ».' };
+  const enterScores = () => document.querySelector('.entering')
+    ? { target: 'submit', text: 'Note le score de chacun, puis touche « Valider la manche ».' }
+    : { target: 'enter', text: 'Quand la manche est jouée, touche « Saisir la manche ».' };
+
   // Où aller et quoi toucher pour l'étape en cours, selon l'écran ouvert.
   function instruction() {
     const next = steps().find(s => !s.done);
@@ -42,26 +52,80 @@ export function createGuide({ el, icon, panels, state, canEdit, goto, matchToSho
     }
     if (next.id === 'games') {
       if (at !== 'games') return { text: 'Les joueurs sont prêts. Il manque un jeu.', go: () => goto('games') };
-      return document.querySelector('.game-form')
-        ? { target: 'save-game', text: 'Donne son nom, dis qui gagne et quand la partie s’arrête. Puis touche « Enregistrer ».' }
-        : { target: 'add-game', text: 'Touche « Ajouter un jeu ».' };
+      return addGame();
     }
     if (next.id === 'match') {
-      if (at === 'newMatch') return state.newMatch.playerIds.length < 2
-        ? { target: 'pick', text: 'Touche les prénoms des joueurs, dans l’ordre de la table.' }
-        : { target: 'start', text: 'Tout est prêt : touche « Démarrer ».' };
+      if (at === 'newMatch') return pickPlayers();
       return at === 'home' ? { target: 'new-match', text: 'Touche « Nouvelle partie ».' }
         : { text: 'Tu peux lancer ta première partie.', go: () => goto('home') };
     }
     const match = matchToShow();
     if (at !== 'match') return { text: 'Ta partie est ouverte. Note la première manche.', go: match ? () => goto('match', { matchId: match.id }) : null };
-    return document.querySelector('.entering')
-      ? { target: 'submit', text: 'Note le score de chacun, puis touche « Valider la manche ».' }
-      : { target: 'enter', text: 'Quand la manche est jouée, touche « Saisir la manche ».' };
+    return enterScores();
+  }
+
+  // ---------- Parcours lancés depuis l'aide ----------
+
+  // De « Nouvelle partie » (ou d'une partie ouverte) jusqu'à une manche notée.
+  function matchTour() {
+    let id = null, before = 0;
+    return () => {
+      const at = state.currentScreen;
+      if (at === 'newMatch') return { step: 'Étape 2 sur 4', ...pickPlayers() };
+      if (at !== 'match') return at === 'home'
+        ? { step: 'Étape 1 sur 4', target: 'new-match', text: 'Touche « Nouvelle partie ».' }
+        : { text: 'La suite se passe dans Parties.', go: () => goto('home') };
+      const match = state.db.matches.find(m => m.id === state.currentMatchId);
+      if (!match) return { text: 'La suite se passe dans Parties.', go: () => goto('home') };
+      if (match.id !== id) { id = match.id; before = match.rounds.length; }
+      if (document.querySelector('.entering')) return { step: 'Étape 4 sur 4', ...enterScores() };
+      if (match.status === 'finished') return { text: 'La partie est finie ! Elle reste dans l’historique, et tu peux la rouvrir pour corriger.', end: 'Terminer' };
+      if (match.rounds.length > before) return { target: 'edit', text: 'C’est noté ! Une erreur ? Touche le crayon de la manche. Pour arrêter la partie, touche « Terminer » en haut.', end: 'C’est compris' };
+      return { step: 'Étape 3 sur 4', ...enterScores() };
+    };
+  }
+
+  // Un joueur, puis un jeu.
+  function collectionTour() {
+    const games = state.db.games.length;
+    let players = true;
+    return () => {
+      if (state.db.games.length > games) return { text: 'Le jeu est prêt. Tu peux le choisir dans « Nouvelle partie ».', end: 'Terminer' };
+      if (players) {
+        const next = () => { players = false; goto('games'); };
+        return state.currentScreen === 'players'
+          ? { step: 'Étape 1 sur 2', target: 'player', text: 'Écris un prénom et touche « Ajouter ». Fais-le pour chaque joueur.', next }
+          : state.currentScreen === 'games' ? (players = false, addGame('Étape 2 sur 2'))
+          : { text: 'La suite se passe dans Collection.', go: () => goto('players') };
+      }
+      return state.currentScreen === 'games' ? addGame('Étape 2 sur 2')
+        : { text: 'La suite se passe dans Collection, onglet Jeux.', go: () => goto('games') };
+    };
+  }
+
+  // Un tour des écrans, sans rien modifier.
+  function visit() {
+    const stops = [
+      { screen: 'home', target: canEdit() ? 'new-match' : null, text: 'Ici, tu lances une partie et tu reprends celles en cours.' },
+      { screen: 'players', text: 'Dans Collection, tu ajoutes les joueurs. Touche un visage pour le changer.' },
+      { screen: 'games', target: canEdit() ? 'add-game' : null, text: 'L’onglet Jeux décrit chaque jeu : qui gagne, et quand la partie s’arrête.' },
+      { screen: 'history', target: 'trash', text: 'L’historique garde toutes les parties et les records. Les parties supprimées restent 30 jours dans la corbeille.' },
+      { screen: 'stats', text: 'Le palmarès compare les joueurs, par jeu et par période.' },
+    ];
+    let at = 0;
+    return () => {
+      const { screen, ...stop } = stops[at];
+      const step = 'Étape ' + (at + 1) + ' sur ' + stops.length;
+      if (state.currentScreen !== screen) return { step, text: 'Reprends la visite où tu en étais.', go: () => goto(screen) };
+      if (at === stops.length - 1) return { step, ...stop, end: 'Terminer' };
+      return { step, ...stop, next: () => { at++; goto(stops[at].screen); } };
+    };
   }
 
   function current() {
     if (!state.db) return null;
+    // Un parcours ne s'arrête qu'à sa fin ou avec la croix, même si on change d'écran.
+    if (tip?.tour) { const now = tip.tour(); return { skip: !now.end, ...now }; }
     if (tip) return tip.screen === state.currentScreen ? { ...tip, end: 'OK' } : (tip = null, current());
     if (!available() || stored() !== 'run') return null;
     const list = steps();
@@ -75,7 +139,7 @@ export function createGuide({ el, icon, panels, state, canEdit, goto, matchToSho
     const now = current();
     if (now?.target) document.body.dataset.coach = now.target;
     else delete document.body.dataset.coach;
-    const key = now ? [now.step, now.text, !!now.go].join('|') : '';
+    const key = now ? [now.step, now.text, !!now.go, !!now.next].join('|') : '';
     if (key === shown) return;
     shown = key;
     if (now?.target) requestAnimationFrame(() => document.querySelector(TARGETS)?.scrollIntoView({ block: 'nearest' }));
@@ -83,15 +147,21 @@ export function createGuide({ el, icon, panels, state, canEdit, goto, matchToSho
     bar.replaceChildren(...!now ? [] : [
       el('div', { role: 'status' }, now.step ? el('small', {}, now.step) : null, el('span', {}, now.text)),
       now.go ? el('button', { class: 'coach-go', onclick: now.go }, 'Y aller') : null,
+      now.next ? el('button', { class: 'coach-go', onclick: now.next }, 'Suivant') : null,
       now.end ? el('button', { class: 'coach-go', onclick: end }, now.end) : null,
-      now.skip ? el('button', { class: 'coach-close', 'aria-label': 'Arrêter le guide', title: 'Arrêter le guide', onclick: stop }, icon('close')) : null,
+      now.skip ? el('button', { class: 'coach-close', 'aria-label': 'Arrêter le guide', title: 'Arrêter le guide', onclick: end }, icon('close')) : null,
     ].filter(Boolean));
   }
 
   function start() { tip = null; localStorage.setItem(KEY, 'run'); update(); }
   function stop() { localStorage.setItem(KEY, 'off'); update(); if (state.currentScreen === 'home') goto('home'); }
   function end() { if (tip) { tip = null; update(); } else stop(); }
-  function show(next) { goto(next.screen, next.opts); tip = next; update(); }
+  function show(next) {
+    tip = null;
+    goto(next.screen, next.opts);
+    tip = next.start ? { tour: next.start() } : next;
+    update();
+  }
 
   // La liste des premiers pas, sur l'accueil d'une base neuve.
   function checklist() {
@@ -118,12 +188,12 @@ export function createGuide({ el, icon, panels, state, canEdit, goto, matchToSho
     const match = matchToShow();
     return [
       { label: 'Lancer une partie', text: 'Sur l’écran Parties, touche « Nouvelle partie ». Choisis le jeu, touche les prénoms dans l’ordre de la table, puis « Démarrer ».',
-        show: { screen: 'home', target: 'new-match', text: 'C’est ici : « Nouvelle partie ».' }, edits: true },
+        show: { screen: 'home', start: matchTour }, edits: true },
       { label: 'Noter ou corriger un score', text: 'Dans la partie, touche « Saisir la manche ». Le bouton ± met un score en négatif. Pour corriger une manche, touche le crayon sur sa ligne.',
-        show: match && match.status === 'ongoing' && { screen: 'match', opts: { matchId: match.id }, target: 'enter', text: 'Touche « Saisir la manche », ou le crayon d’une manche pour la corriger.' }, edits: true },
+        show: match && match.status === 'ongoing' && { screen: 'match', opts: { matchId: match.id }, start: matchTour }, edits: true },
       { label: 'Terminer une partie', text: 'Elle se termine seule quand le jeu a un seuil ou un nombre de manches. Sinon, touche « Terminer » en haut de la partie. Une partie finie peut être rouverte.' },
       { label: 'Ajouter un joueur ou un jeu', text: 'Dans Collection, l’onglet Joueurs sert à ajouter un prénom, et l’onglet Jeux à décrire un jeu : qui gagne, et quand la partie s’arrête.',
-        show: { screen: 'players', target: 'player', text: 'Écris un prénom ici. L’onglet « Jeux » est juste au-dessus.' }, edits: true },
+        show: { screen: 'players', start: collectionTour }, edits: true },
       { label: 'Jouer à plusieurs téléphones', text: 'Dans Google Drive, partage le fichier « ' + (fileName() || 'scores-famille-db.json') + ' » en Éditeur avec l’adresse Google de l’autre personne. Elle ouvre Scores, se connecte, puis touche « On m’a partagé une base ».' },
       { label: 'Retrouver une partie supprimée', text: 'Elle reste 30 jours dans la corbeille : ouvre Historique, puis Corbeille, et touche « Restaurer ».',
         show: { screen: 'history', target: 'trash', text: 'Les parties supprimées sont dans « Corbeille ».' } },
@@ -137,10 +207,12 @@ export function createGuide({ el, icon, panels, state, canEdit, goto, matchToSho
     const resume = available() && !finished();
     const choice = await panels.choose({ title: 'Comment faire ?', cancel: 'Fermer', options: [
       ...(resume ? [{ value: 'guide', label: 'Me guider pas à pas', detail: 'Jusqu’à la première manche', current: true }] : []),
+      { value: 'visit', label: 'Visite des écrans', detail: 'Cinq étapes, sans rien modifier' },
       ...list.map((t, i) => ({ value: String(i), label: t.label })),
     ] });
     if (choice === null) return;
     if (choice === 'guide') { start(); if (state.currentScreen === 'home') goto('home'); return; }
+    if (choice === 'visit') return show({ screen: 'home', start: visit });
     const topic = list[Number(choice)];
     const target = topic.show && (!topic.edits || canEdit()) ? topic.show : null;
     if (!target) { await panels.tell({ title: topic.label, text: topic.text }); return; }

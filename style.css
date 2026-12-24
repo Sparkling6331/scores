@@ -740,7 +740,7 @@ input.warn-empty { border-color: var(--warn) !important; outline: 2px solid var(
 [data-coach=player] #new-player-name, [data-coach=player] #add-player, [data-coach=add-game] .games .big,
 [data-coach=save-game] .game-form .primary, [data-coach=pick] #nm-players, [data-coach=start] #nm-start,
 [data-coach=new-match] #btn-new-match, [data-coach=enter] .dock button, [data-coach=submit] #submit-round,
-[data-coach=trash] [data-mode=trash], [data-coach=resume] .hero button {
+[data-coach=trash] [data-mode=trash], [data-coach=edit] .rounds tbody tr:first-child .edit-round-btn, [data-coach=resume] .hero button {
   outline: 3px solid #f0a020; outline-offset: 3px; border-radius: 16px; scroll-margin: 170px 0 110px;
   animation: coachPulse 1.2s ease-in-out 3;
 }
