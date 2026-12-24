@@ -443,7 +443,7 @@ input.warn-empty { border-color: var(--warn) !important; outline: 2px solid var(
 .row .nm { min-width: 72px; }
 .tile { width: 47px; height: 47px; border-radius: 14px; display: grid; place-items: center; flex: none; }
 #nm-players .chip { gap: 9px; border-radius: 16px; padding: 10px; }
-#cfg-client-id, #nm-players, #nm-game-config { width: 100%; }
+#nm-players, #nm-game-config { width: 100%; }
 #nm-players { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(126px,100%),1fr)); }
 #nm-game-config { padding: 14px; border-radius: 15px; background: var(--card-2); }
 #nm-game-config .form-row { margin-bottom: 0; }
