@@ -2,6 +2,11 @@
 
 Web app de scores de jeux de société, synchronisée via Google Drive. Stateless côté serveur — un seul fichier JSON dans ton Drive sert de base de données partagée.
 
+## Version 2.4.0
+
+- Accès Google limité aux fichiers de Scores. L’app ne peut plus lire le reste du Drive.
+- Un invité qui avait déjà la base partagée doit l’ouvrir une nouvelle fois. L’écran l’y guide.
+
 ## Version 2.3.0
 
 - Connexion Google directe : il n’y a plus d’identifiant client à coller sur chaque appareil.
@@ -79,10 +84,10 @@ Alternative locale rapide pour test : `python3 -m http.server 8080` dans le doss
 
 1. Tu leur envoies l'URL de l'app.
 2. Ils ouvrent l'URL et se connectent avec leur Google.
-3. Si la base ne s’ouvre pas automatiquement, choisir **Sélectionner une base partagée (Picker)**.
+3. Si la base ne s’ouvre pas automatiquement, choisir **Ouvrir une base partagée**.
 4. Le Google Picker s'ouvre, ils choisissent `scores-famille-db.json` partagé par toi → c'est fait, accès permanent depuis cet appareil.
 
-> **Autorisations Google** — Comme en 1.1.10, la connexion demande `drive.file` et `drive`. Cette seconde autorisation permet un accès étendu en lecture et écriture à Drive. L’application recherche ses bases par nom et marqueur. La démo sans compte ne demande aucune autorisation.
+> **Autorisations Google** — L’app demande seulement `drive.file` : elle accède aux fichiers qu’elle a créés et à ceux que la personne choisit, pas au reste du Drive. Un invité doit donc ouvrir la base partagée une première fois. La démo sans compte ne demande aucune autorisation.
 
 ## Utilisation
 

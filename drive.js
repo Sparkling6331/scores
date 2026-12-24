@@ -4,7 +4,7 @@
 //
 // Storage strategy:
 //   - One JSON file in Drive named "scores-famille-db.json" with appProperties.app="scores-famille".
-//   - Existing installations use drive and drive.file for shared databases.
+//   - drive.file only: the app reaches the files it created and those picked by the user, nothing else.
 //   - For invited users, they must select the shared file via Google Picker once.
 //   - Optimistic concurrency: track headRevisionId; on conflict (412), refetch + merge + retry.
 //
@@ -13,7 +13,7 @@
 const DRIVE_FILE_NAME = 'scores-famille-db.json';
 const DRIVE_API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
-const SCOPES = 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive';
+const SCOPES = 'https://www.googleapis.com/auth/drive.file';
 
 let CFG = { clientId: null };
 let tokenClient = null;
@@ -42,6 +42,7 @@ export function init({ clientId, onDbChange, onSyncStatus }) {
         tokenClient = google.accounts.oauth2.initTokenClient({
           client_id: clientId,
           scope: SCOPES,
+          include_granted_scopes: false, // leaves out the wider access granted to versions before 2.4.0
           prompt: '',
           error_callback: () => {
             signInRequest?.reject(new Error('Connexion Google interrompue.'));
@@ -305,6 +306,7 @@ export async function pickFile() {
     const picker = new google.picker.PickerBuilder()
       .addView(view)
       .setOAuthToken(accessToken)
+      .setAppId(CFG.clientId.split('-')[0]) // project number: picking a file gives this app access to it
       .setDeveloperKey('') // not strictly required for our scope
       .setCallback((data) => {
         if (data.action === google.picker.Action.PICKED) {
