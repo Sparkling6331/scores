@@ -2,6 +2,13 @@
 
 Web app de scores de jeux de société, synchronisée via Google Drive. Stateless côté serveur — un seul fichier JSON dans ton Drive sert de base de données partagée.
 
+## Version 2.6.0
+
+- **Consultation seule** : avec un accès Lecteur, l’app l’indique et masque les commandes de saisie.
+- Si l’accès change en cours d’utilisation, un message le dit. Les saisies non envoyées restent sur l’appareil et partent si l’accès Éditeur revient.
+
+Pour toute nouvelle modification de `state.db`, appeler `mayEdit()` juste avant et donner la classe `edits` à la commande.
+
 ## Version 2.5.0
 
 - **Réglages → Changer de base** permet de passer à une autre base, d’ouvrir une base partagée ou d’en créer une nouvelle.

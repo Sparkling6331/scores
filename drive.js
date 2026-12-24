@@ -24,20 +24,25 @@ let userEmail = null;
 let userName = null;
 let fileId = null;
 let fileName = '';
+let fileOwner = '';
 let lastRevisionId = null;
+let access = 'edit';      // 'edit' | 'read' | 'lost', for the open database
+let saveRefused = false;  // Drive refused a save although it announces the right to edit
 let pollTimer = null;
 let pollRun = 0;          // changes at each start/stop, so that late answers are ignored
 let pollInterval = 10000;
 let onChange = null;     // callback(db)
 let onStatus = null;     // callback(state, message)
+let onAccess = null;     // callback(access)
 let pickerApiLoaded = false;
 
 function status(state, msg) { if (onStatus) onStatus(state, msg); }
 
-export function init({ clientId, onDbChange, onSyncStatus }) {
+export function init({ clientId, onDbChange, onSyncStatus, onAccessChange }) {
   CFG.clientId = clientId;
   onChange = onDbChange;
   onStatus = onSyncStatus;
+  onAccess = onAccessChange;
 
   return new Promise((resolve) => {
     const tick = () => {
@@ -192,15 +197,24 @@ export async function createDbFile(initialContent, name = '') {
   return { id: j.id, name: j.name, revisionId: j.headRevisionId };
 }
 
-export function useDbFile({ id, name, revisionId }) {
+// 403 also means "too many requests" or "Drive is full": those are not a lack of rights.
+async function isRefused(r) {
+  if (r.status === 404) return true;
+  return r.status === 403 && !/limit|quota/i.test(await r.clone().text());
+}
+
+export function useDbFile({ id, name, owner, revisionId, canEdit = true }) {
   stopPoll();
   fileId = id;
   fileName = name || '';
+  fileOwner = owner || '';
+  access = canEdit ? 'edit' : 'read';
+  saveRefused = false;
   lastRevisionId = revisionId;
   localStorage.setItem('scores.fileId', id);
 }
 
-export function currentFile() { return { id: fileId, name: fileName }; }
+export function currentFile() { return { id: fileId, name: fileName, owner: fileOwner }; }
 
 // The part of the file name chosen by the user.
 export function dbLabel(name) {
@@ -218,7 +232,7 @@ export async function readDbFile(id, externalSignal) {
   // Get content + revision in one go: download via alt=media, revision via separate metadata call.
   const [contentR, metaR] = await Promise.all([
     driveFetch(`${DRIVE_API}/files/${id}?alt=media`, {}, externalSignal),
-    driveFetch(`${DRIVE_API}/files/${id}?fields=name,headRevisionId,modifiedTime`, {}, externalSignal),
+    driveFetch(`${DRIVE_API}/files/${id}?fields=name,headRevisionId,modifiedTime,owners(displayName),capabilities(canEdit)`, {}, externalSignal),
   ]);
   if (!contentR.ok) throw new Error('Drive load content: ' + contentR.status);
   if (!metaR.ok) throw new Error('Drive load meta: ' + metaR.status);
@@ -227,7 +241,8 @@ export async function readDbFile(id, externalSignal) {
   let db;
   try { db = JSON.parse(text); } catch (e) { throw new Error('JSON invalide dans Drive'); }
   if (![db?.players, db?.games, db?.matches].every(Array.isArray)) throw new Error('Ce fichier n’est pas une base Scores.');
-  return { id, name: meta.name, revisionId: meta.headRevisionId, db };
+  return { id, name: meta.name, owner: meta.owners?.[0]?.displayName, revisionId: meta.headRevisionId,
+    canEdit: meta.capabilities?.canEdit !== false, db };
 }
 
 export async function loadDb(externalSignal) {
@@ -260,6 +275,11 @@ export async function saveDb(db, expectedRevisionId, externalSignal) {
     { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body },
     externalSignal
   );
+  if (await isRefused(r)) {
+    access = r.status === 404 ? 'lost' : 'read';
+    saveRefused = access === 'read';
+    throw Object.assign(new Error('Enregistrement refusé par Google Drive'), { code: 'REFUSED', access });
+  }
   if (!r.ok) throw new Error('Drive save: ' + r.status + ' ' + (await r.text()));
   const j = await r.json();
   lastRevisionId = j.headRevisionId;
@@ -275,9 +295,16 @@ export function startPoll(intervalMs = 10000) {
   const tick = async () => {
     if (!fileId || !accessToken) return;
     try {
-      const r = await driveFetch(`${DRIVE_API}/files/${fileId}?fields=headRevisionId`);
-      if (r.ok) {
-        const j = await r.json();
+      const r = await driveFetch(`${DRIVE_API}/files/${fileId}?fields=headRevisionId,capabilities(canEdit)`);
+      const refused = !r.ok && await isRefused(r);
+      const j = r.ok ? await r.json() : null;
+      if (run === pollRun && (j || refused)) {
+        const editable = j?.capabilities?.canEdit !== false;
+        if (!editable) saveRefused = false;
+        const now = refused ? 'lost' : editable && !saveRefused ? 'edit' : 'read';
+        if (now !== access) { access = now; if (onAccess) onAccess(now); }
+      }
+      if (j) {
         if (run === pollRun && j.headRevisionId && j.headRevisionId !== lastRevisionId) {
           // remote changed -> reload
           const { db } = await loadDb();

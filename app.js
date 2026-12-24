@@ -1,5 +1,5 @@
 // app.js — main controller for Scores Famille
-const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.5.0';
+const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.6.0';
 const [drive, stats, ui, fx, { createPanels }] = await Promise.all([
   import('./drive.js?v=' + encodeURIComponent(assetVersion)),
   import('./stats.js?v=' + encodeURIComponent(assetVersion)),
@@ -9,7 +9,7 @@ const [drive, stats, ui, fx, { createPanels }] = await Promise.all([
 ]);
 
 // Application release number (independent of the database revision).
-const APP_VERSION = '2.5.0';
+const APP_VERSION = '2.6.0';
 document.querySelector('#topbar h1').prepend(ui.mark());
 
 // ---------- State ----------
@@ -33,6 +33,7 @@ const state = {
   retryTimer: null,
   storageFailed: false,
   saving: false,
+  access: 'edit', // 'read' or 'lost' when Drive no longer accepts changes
   myName: localStorage.getItem('scores.myName') || '',
 };
 // Public by design: it names the app, gives access to nothing, and Google only accepts it from the declared addresses.
@@ -78,12 +79,73 @@ function normalizeTrash(db) {
 function adoptDb(db, revisionId) {
   state.db = db;
   state.revisionId = revisionId;
+  // Unsent changes stay on the device until the right to edit comes back.
+  if (!canEdit()) { normalizeTrash(db); return; }
   const pending = readPending();
   if (pending) {
     state.db = mergeDbs(pending.db, db);
     scheduleSave();
   } else if (normalizeTrash(db)) scheduleSave();
 }
+
+// ---------- Right to edit ----------
+function canEdit() { return state.access === 'edit'; }
+function setAccess(access) {
+  state.access = access;
+  document.documentElement.toggleAttribute('data-readonly', !canEdit());
+}
+// To call right before any change to state.db. Controls marked `edits` are hidden as well.
+function mayEdit() {
+  if (canEdit()) return true;
+  tell(accessMessage());
+  render();
+  return false;
+}
+function accessMessage() {
+  const { owner } = drive.currentFile();
+  return state.access === 'lost'
+    ? { title: 'Base inaccessible', text: 'Cette base a été supprimée ou ne t’est plus partagée. Tes parties affichées ici peuvent ne plus être à jour.' }
+    : { title: 'Consultation seule', text: 'Tu peux consulter cette base, mais pas la modifier. Demande un accès Éditeur à ' + (owner || 'la personne qui l’a partagée') + '.' };
+}
+function accessNote() {
+  const { title, text } = accessMessage();
+  return el('div', { class: 'card access-note', role: 'status' }, el('strong', {}, title), el('p', {}, text),
+    readPending() ? el('p', {}, 'Tes saisies non envoyées sont gardées sur cet appareil. Elles partiront si ton accès revient.') : null,
+    el('button', { onclick: () => { goto('home'); chooseDatabase(); } }, 'Changer de base'));
+}
+// An entry interrupted by the loss of access is over: do not open it again.
+function dropOwnLocks() {
+  let changed = false;
+  for (const [id, rounds] of Object.entries(state.db.locks || {})) {
+    for (const [n, lock] of Object.entries(rounds)) {
+      if (lock?.deviceId === DEVICE_ID) { delete rounds[n]; changed = true; }
+    }
+    if (!Object.keys(rounds).length) delete state.db.locks[id];
+  }
+  if (changed) scheduleSave();
+}
+async function accessChanged(access) {
+  if (access === state.access) return;
+  setAccess(access);
+  clearTimeout(saveTimer); saveTimer = null;
+  clearTimeout(state.retryTimer);
+  state.saveQueued = false;
+  if (!canEdit()) { state.pendingSave = false; clearLockRefresh(); } // the copy on the device is kept
+  const { id } = drive.currentFile();
+  try {
+    if (access !== 'lost') {
+      const { db, revisionId } = await drive.loadDb();
+      if (id !== drive.currentFile().id || access !== state.access) return;
+      adoptDb(db, revisionId);
+      if (canEdit()) dropOwnLocks();
+    }
+  } catch (e) { console.warn('[access]', e); }
+  render();
+  if (canEdit()) { syncbar('ok', 'Tu peux de nouveau modifier la base · synchronisé'); return; }
+  syncbar('', '');
+  tell(accessMessage());
+}
+
 function trashEntries() {
   return Object.values(state.db.trash || {}).filter(r => r.status === 'deleted' && r.match && Date.now() - Date.parse(r.at) < TRASH_TTL_MS);
 }
@@ -93,6 +155,7 @@ function restoreMatch(id) {
     if (normalizeTrash(state.db)) scheduleSave();
     render(); return;
   }
+  if (!mayEdit()) return;
   const match = record.match;
   state.db.matches = state.db.matches.filter(m => m.id !== id);
   state.db.matches.push(match);
@@ -106,6 +169,7 @@ async function purgeMatch(id) {
     picture: ui.icon('trash'), action: 'Supprimer', danger: true })) return;
   const record = state.db.trash?.[id];
   if (!record || record.status !== 'deleted' || !record.match) { render(); return; }
+  if (!mayEdit()) return;
   state.db.trash[id] = { status: 'purged', at: new Date().toISOString() };
   state.db.matches = state.db.matches.filter(m => m.id !== id);
   if (state.db.locks?.[id]) delete state.db.locks[id];
@@ -304,6 +368,7 @@ function clearPending() {
 }
 function scheduleSave() {
   if (state.demo) return;
+  if (!canEdit()) { console.warn('Modification ignorée : consultation seule'); return; }
   state.pendingGeneration++;
   persistPending();
   syncbar('warn', state.storageFailed ? 'Sauvegarde locale impossible : ne ferme pas l’application.' : 'Synchronisation en attente');
@@ -356,7 +421,8 @@ async function doSave() {
       } else throw e;
     }
   } catch (e) {
-    syncbar('error', '');
+    if (e.code === 'REFUSED') accessChanged(e.access);
+    else syncbar('error', '');
     console.error('[doSave]', e);
   } finally {
     clearTimeout(safetyTimer);
@@ -377,6 +443,7 @@ async function init() {
     clientId: GOOGLE_CLIENT_ID,
     onDbChange: (db) => { if (state.pendingSave || state.saving || saveTimer) { state.db = mergeDbs(state.db, db); state.revisionId = drive.getCachedRevision(); scheduleSave(); } else { adoptDb(db, drive.getCachedRevision()); } render(); },
     onSyncStatus: (s, m) => syncbar(s, m),
+    onAccessChange: accessChanged,
   });
   if (state.demo) return;
   renderWelcome();
@@ -544,6 +611,7 @@ async function afterSignIn(welcomeEl) {
 function enterDb(file) {
   clearLockRefresh();
   drive.useDbFile(file);
+  setAccess(file.canEdit === false ? 'read' : 'edit');
   state.currentMatchId = null;
   state.newMatch = { gameId: null, playerIds: [] };
   adoptDb(file.db, file.revisionId);
@@ -786,6 +854,7 @@ function render() {
   const draft = previous && new Map([...previous.querySelectorAll('input')].map(i => [i.dataset.pid, i.value]));
   const focus = previous?.contains(document.activeElement) ? document.activeElement.dataset.pid : null;
   s.innerHTML = '';
+  if (!canEdit()) s.append(accessNote());
   if (['games','players'].includes(state.currentScreen)) collectionTabs(s);
   try {
     switch (state.currentScreen) {
@@ -858,7 +927,7 @@ function renderHome(screen) {
       el('div', { class: 'step' }, 'Manche ' + step + goal),
       el('div', { class: 'faces', title: m.playerIds.map(id => players[id]?.name).join(', ') },
         ...m.playerIds.map(id => portrait(players[id], { size: 34, crowned: leading.includes(id), mood: leading.includes(id) ? 'happy' : null }))),
-      el('button', { onclick: () => open(m) }, 'Reprendre', ui.icon('go'))
+      el('button', { onclick: () => open(m) }, canEdit() ? 'Reprendre' : 'Voir la partie', ui.icon('go'))
     );
   } else {
     hero.append(el('span', { class: 'eyebrow' }, 'Scores Famille'), el('h2', {}, 'On joue ?'));
@@ -866,7 +935,7 @@ function renderHome(screen) {
     if (!state.db.games.length || state.db.players.length < 2) {
       create.remove();
       hero.append(el('p', {}, 'Ajoute un jeu et au moins deux joueurs pour commencer.'),
-        el('button', { onclick: () => goto(state.db.players.length < 2 ? 'players' : 'games') },
+        el('button', { class: 'edits', onclick: () => goto(state.db.players.length < 2 ? 'players' : 'games') },
           state.db.players.length < 2 ? 'Ajouter des joueurs' : 'Ajouter un jeu', ui.icon('go')));
     }
   }
@@ -901,14 +970,14 @@ function matchCard(m, games, players, opts = {}) {
   const right = el('div', { style: 'display:flex; align-items:center; gap:8px;' }, metaSpan);
   if (m.status === 'finished' && !opts.readOnly) {
     right.appendChild(el('button', {
-      style: 'padding:4px 8px; min-height:32px;',
+      class: 'edits', style: 'padding:4px 8px; min-height:32px;',
       title: 'Rejouer (même jeu, mêmes joueurs)',
       onclick: (e) => { e.stopPropagation(); duplicateMatch(m); },
     }, ui.icon('again')));
   }
   if (opts.deletable !== false) {
     right.appendChild(el('button', {
-      class: 'danger',
+      class: 'danger edits',
       style: 'padding:4px 8px; min-height:32px;',
       title: 'Supprimer',
       onclick: (e) => { e.stopPropagation(); deleteMatch(m.id); },
@@ -1036,6 +1105,7 @@ function renderNewMatch(screen) {
   updatePlayerCountHint();
   v.querySelector('#nm-cancel').onclick = () => goto('home');
   v.querySelector('#nm-start').onclick = () => {
+    if (!mayEdit()) return;
     if (state.newMatch.playerIds.length < 2) { haptic('error'); fx.shake(pls); return showToast('Sélectionne au moins 2 joueurs.', 2600); }
     if (!state.newMatch.gameId) return showToast('Choisis un jeu.', 2600);
     const game = state.db.games.find(g => g.id === state.newMatch.gameId);
@@ -1089,6 +1159,7 @@ async function deleteMatch(matchId) {
   })) return;
   m = matchById(matchId);
   if (!m) { render(); return; }
+  if (!mayEdit()) return;
   state.db.trash ||= {};
   state.db.trash[matchId] = { status: 'deleted', at: new Date().toISOString(), match: m };
   state.db.matches = state.db.matches.filter(x => x.id !== matchId);
@@ -1116,6 +1187,7 @@ function renderMatchMeta(host, m, players) {
     title: 'Cliquer pour modifier',
     style: 'text-decoration: underline dotted; cursor: pointer;',
     onclick: () => {
+      if (!mayEdit()) return;
       const input = el('input', {
         type: 'datetime-local',
         value: isoToLocal(m[dateField] || m.startedAt),
@@ -1124,7 +1196,7 @@ function renderMatchMeta(host, m, players) {
       const saveBtn = el('button', {
         style: 'padding: 4px 8px; min-height: 32px; margin-left: 6px;',
         onclick: () => {
-          if (!input.value) return;
+          if (!input.value || !mayEdit()) return;
           const iso = new Date(input.value).toISOString();
           m[dateField] = iso;
           if (dateField === 'endedAt' && new Date(iso) < new Date(m.startedAt)) {
@@ -1259,14 +1331,14 @@ function renderMatch(screen) {
   // Delete button — added dynamically
   const actions = v.querySelector('.match-actions');
   const delBtn = el('button', {
-    class: 'danger', title: 'Supprimer la partie',
+    class: 'danger edits', title: 'Supprimer la partie',
     onclick: () => deleteMatch(m.id),
   }, ui.icon('trash'));
   actions.insertBefore(delBtn, actions.firstChild);
 
   // Compute entry state early — needed for totals tap-to-enter
   const nextN = (m.rounds[m.rounds.length - 1]?.n || 0) + 1;
-  const editingRound = m.rounds.find(r => {
+  const editingRound = canEdit() && m.rounds.find(r => {
     const lk = state.db.locks?.[m.id]?.[r.n];
     return lk && lk.deviceId === DEVICE_ID && new Date(lk.expiresAt).getTime() > Date.now();
   });
@@ -1288,7 +1360,7 @@ function renderMatch(screen) {
   // Derniers totaux affichés pour cette partie : s’ils ont changé (saisie ici ou
   // sur un autre appareil), les points défilent puis les lignes changent de place.
   const entryLock = state.db.locks?.[m.id]?.[entryN];
-  const entering = m.status === 'ongoing' && entryLock?.deviceId === DEVICE_ID && new Date(entryLock.expiresAt).getTime() > Date.now();
+  const entering = canEdit() && m.status === 'ongoing' && entryLock?.deviceId === DEVICE_ID && new Date(entryLock.expiresAt).getTime() > Date.now();
   const before = !entering && shownTotals?.id === m.id &&
     m.playerIds.some(id => (shownTotals.totals[id] ?? 0) !== (totals[id] ?? 0)) ? shownTotals : null;
   // Classement : meilleur score en premier selon le sens du jeu (bas ou haut gagne).
@@ -1324,7 +1396,7 @@ function renderMatch(screen) {
       const pct = Math.max(0, Math.min(100, (t / rule.value) * 100));
       title.appendChild(el('div', { class: 'prog' }, el('i', { style: `width:${pct}%` })));
     }
-    if (m.status === 'ongoing' && !editingRound) {
+    if (canEdit() && m.status === 'ongoing' && !editingRound) {
       d.classList.add('tappable-total');
       d.title = 'Saisir la manche ' + nextN;
       d.setAttribute('role', 'button');
@@ -1373,7 +1445,7 @@ function renderMatch(screen) {
     }
     if (m.status === 'ongoing') {
       tr.appendChild(el('td', {},
-        el('button', { class: 'edit-round-btn', title: 'Corriger la manche ' + r.n,
+        el('button', { class: 'edit-round-btn edits', title: 'Corriger la manche ' + r.n,
           onclick: () => claimLock(m.id, r.n)
         }, ui.icon('edit'))
       ));
@@ -1440,7 +1512,7 @@ function renderMatch(screen) {
     }
     const bannerActions = el('div', { style: 'display:flex; gap:8px; justify-content:center; margin-top:12px; flex-wrap:wrap;' });
     bannerActions.appendChild(el('button', {
-      onclick: () => duplicateMatch(m),
+      class: 'edits', onclick: () => duplicateMatch(m),
     }, 'Revanche'));
     if (navigator.share || navigator.clipboard) {
       bannerActions.append(el('button', { onclick: async () => {
@@ -1453,11 +1525,12 @@ function renderMatch(screen) {
       } }, navigator.share ? 'Partager' : 'Copier le résultat'));
     }
     bannerActions.appendChild(el('button', {
-      onclick: async () => {
+      class: 'edits', onclick: async () => {
         if (!await ask({ title: 'Rouvrir la partie ?', text: 'Tu pourras ajouter des manches. Pour la finir, il faudra toucher « Terminer ».',
           picture: ui.gameTile(state.db.games.findIndex(g => g.id === m.gameId)), action: 'Rouvrir' })) return;
         const current = matchById(m.id);
         if (!current) { render(); return; }
+        if (!mayEdit()) return;
         current.status = 'ongoing';
         delete current.endedAt;
         delete current.winnerIds;
@@ -1489,13 +1562,13 @@ function renderEntry(host, m, game, n, players, prefill = null) {
   host.innerHTML = '';
   host.dataset.round = String(n);
   const lock = state.db.locks?.[m.id]?.[n];
-  const myActive = lock && lock.deviceId === DEVICE_ID && new Date(lock.expiresAt).getTime() > Date.now();
+  const myActive = canEdit() && lock && lock.deviceId === DEVICE_ID && new Date(lock.expiresAt).getTime() > Date.now();
   const otherActive = lock && lock.deviceId !== DEVICE_ID && new Date(lock.expiresAt).getTime() > Date.now();
 
   if (otherActive) {
     host.closest('.match').prepend(host);
     const lockDiv = el('div', { class: 'lock-info' });
-    const forceBtn = el('button', { class: 'danger', style: 'display:none;', onclick: () => { releaseLock(m.id, n); claimLock(m.id, n); } }, 'Forcer la libération');
+    const forceBtn = el('button', { class: 'danger edits', style: 'display:none;', onclick: () => { releaseLock(m.id, n); claimLock(m.id, n); } }, 'Forcer la libération');
     host.appendChild(lockDiv);
     host.appendChild(el('button', { onclick: () => render() }, 'Rafraîchir'));
     host.appendChild(forceBtn);
@@ -1515,6 +1588,8 @@ function renderEntry(host, m, game, n, players, prefill = null) {
     lockCountdownTimer = setInterval(updateCountdown, 1000);
     return;
   }
+
+  if (!canEdit()) return;
 
   if (!myActive) {
     host.classList.add('dock');
@@ -1610,6 +1685,7 @@ function parseScore(raw) {
 }
 
 function submitRound(matchId, n, host, allowBlanks = false) {
+  if (!mayEdit()) return;
   const lock = state.db.locks?.[matchId]?.[n];
   if (!lock || lock.deviceId !== DEVICE_ID || new Date(lock.expiresAt).getTime() <= Date.now()) {
     tell({ title: 'La saisie a expiré', text: 'Reprends la saisie de la manche ' + n + '.' });
@@ -1678,6 +1754,7 @@ function submitRound(matchId, n, host, allowBlanks = false) {
 }
 
 function claimLock(matchId, n) {
+  if (!mayEdit()) return;
   const existing = state.db.locks?.[matchId]?.[n];
   if (existing && existing.deviceId !== DEVICE_ID && new Date(existing.expiresAt).getTime() > Date.now()) { render(); return; }
   lastLockActivity = Date.now();
@@ -1735,6 +1812,7 @@ async function confirmEnd(matchId) {
 }
 
 function endMatch(m, game, auto = false) {
+  if (auto ? !canEdit() : !mayEdit()) return;
   m.status = 'finished';
   m.endedAt = new Date().toISOString();
   m.winnerIds = stats.winnersOfMatch(m, game);
@@ -1759,6 +1837,7 @@ function renderPlayers(screen) {
     const row = el('div', { class: 'row' });
     const cycle = el('button', { class: 'avatar', title: 'Changer l’avatar de ' + p.name,
       onclick: () => {
+        if (!mayEdit()) return;
         p.avatar = ((p.avatar ?? state.db.players.indexOf(p)) + 1) % ui.LOOKS;
         cycle.replaceChildren(face(p));
         fx.animate(cycle.firstElementChild, [{ transform: 'rotate(-140deg) scale(.5)' }, { transform: 'none' }], { duration: 480 });
@@ -1766,11 +1845,11 @@ function renderPlayers(screen) {
       } }, face(p));
     row.append(cycle, el('span', { class: 'nm' }, p.name));
     row.appendChild(el('button', {
-      onclick: async () => {
+      class: 'edits', onclick: async () => {
         const name = (await askText({ title: 'Renommer ' + p.name, label: 'Nouveau nom', value: p.name,
           picture: face(p, 60), action: 'Enregistrer' }))?.trim();
         const current = state.db.players.find(x => x.id === p.id);
-        if (!name || !current || name === current.name) return;
+        if (!name || !current || name === current.name || !mayEdit()) return;
         current.name = name;
         scheduleSave(); render();
       }
@@ -1779,11 +1858,12 @@ function renderPlayers(screen) {
     const isUsed = () => state.db.matches.some(m => m.playerIds.includes(p.id)) || trashEntries().some(r => r.match.playerIds.includes(p.id));
     if (!isUsed()) {
       row.appendChild(el('button', {
-        class: 'danger',
+        class: 'danger edits',
         onclick: async () => {
           if (!await ask({ title: 'Supprimer ' + p.name + ' ?', text: 'Ce joueur n’a encore participé à aucune partie.',
             picture: face(p, 60, 'sad'), action: 'Supprimer', danger: true })) return;
           if (isUsed()) { render(); return; }
+          if (!mayEdit()) return;
           state.db.players = state.db.players.filter(x => x.id !== p.id);
           scheduleSave(); render();
         }
@@ -1794,7 +1874,7 @@ function renderPlayers(screen) {
   v.querySelector('#add-player').onclick = () => {
     const input = v.querySelector('#new-player-name');
     const name = input.value.trim();
-    if (!name) return;
+    if (!name || !mayEdit()) return;
     state.db.players.push({ id: 'p_' + Math.random().toString(36).slice(2, 10), name });
     scheduleSave();
     render();
@@ -1916,6 +1996,7 @@ function renderGames(screen) {
       editCard.appendChild(el('h3', {}, 'Modifier ' + g.name));
       editCard.appendChild(gameFormElement(g,
         ({ name, scoreDir, end }) => {
+          if (!mayEdit()) return;
           g.name = name; g.scoreDir = scoreDir; g.end = end;
           renderGames._editingId = null;
           scheduleSave(); render();
@@ -1936,15 +2017,16 @@ function renderGames(screen) {
       el('small', {}, `${g.scoreDir === 'low' ? 'bas gagne' : 'haut gagne'} · ${desc} · ${usedCount} partie(s)`)
     ));
     row.appendChild(el('button', {
-      onclick: () => { renderGames._editingId = g.id; render(); }
+      class: 'edits', onclick: () => { renderGames._editingId = g.id; render(); }
     }, 'Modifier'));
     if (!isUsed()) {
       row.appendChild(el('button', {
-        class: 'danger', title: 'Supprimer ce jeu',
+        class: 'danger edits', title: 'Supprimer ce jeu',
         onclick: async () => {
           if (!await ask({ title: 'Supprimer ' + g.name + ' ?', text: 'Aucune partie n’utilise ce jeu.',
             picture: ui.gameTile(state.db.games.findIndex(x => x.id === g.id)), action: 'Supprimer', danger: true })) return;
           if (isUsed()) { render(); return; }
+          if (!mayEdit()) return;
           state.db.games = state.db.games.filter(x => x.id !== g.id);
           scheduleSave(); render();
         }
@@ -1960,6 +2042,7 @@ function renderGames(screen) {
     addCard.appendChild(el('h3', {}, 'Nouveau jeu'));
     addCard.appendChild(gameFormElement(null,
       ({ name, scoreDir, end }) => {
+        if (!mayEdit()) return;
         state.db.games.push({
           id: 'g_' + Math.random().toString(36).slice(2, 10),
           name, scoreDir, end,
@@ -1972,7 +2055,7 @@ function renderGames(screen) {
     card.appendChild(addCard);
   } else {
     card.appendChild(el('button', {
-      class: 'primary big',
+      class: 'primary big edits',
       onclick: () => { renderGames._adding = true; render(); }
     }, '+ Ajouter un jeu'));
   }
@@ -2298,7 +2381,7 @@ function renderTrash(host, games, players) {
       el('strong', { style: 'color:var(--warn);' }, days + ' jour(s) avant la purge'),
       el('div', {}, el('small', {}, 'Supprimée le ' + fmtDate(r.at))),
       el('progress', { max:30, value:days, style:'width:100%;accent-color:var(--accent);' })));
-    card.appendChild(el('div', { class: 'form-actions' }, el('button', { class: 'primary', onclick: async () => {
+    card.appendChild(el('div', { class: 'form-actions edits' }, el('button', { class: 'primary', onclick: async () => {
       if (await ask({ title: 'Restaurer cette partie ?', text: 'Elle retrouvera sa place dans tes parties et dans le palmarès.',
         picture: ui.gameTile(state.db.games.findIndex(g => g.id === m.gameId)), action: 'Restaurer' })) restoreMatch(m.id);
     } }, 'Restaurer'),

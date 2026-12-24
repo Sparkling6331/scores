@@ -60,7 +60,7 @@
 <template id="tpl-home">
   <section class="home">
     <div id="featured"></div>
-    <button id="btn-new-match" class="big">Nouvelle partie</button>
+    <button id="btn-new-match" class="big edits">Nouvelle partie</button>
     <div id="ongoing-list"></div>
     <div class="section-title"><h2>Dernières parties</h2><button id="all-history">Tout voir</button></div>
     <div id="recent-list"></div>
@@ -81,7 +81,7 @@
     </div>
     <div class="form-actions">
       <button id="nm-cancel">Annuler</button>
-      <button id="nm-start" class="primary">Démarrer</button>
+      <button id="nm-start" class="primary edits">Démarrer</button>
     </div>
   </section>
 </template>
@@ -94,7 +94,7 @@
         <small id="m-meta"></small>
       </div>
       <div class="match-actions">
-        <button id="m-end-manual" hidden>Terminer</button>
+        <button id="m-end-manual" class="edits" hidden>Terminer</button>
         <button id="m-back" aria-label="Retour aux parties">←</button>
       </div>
     </header>
@@ -112,8 +112,8 @@
     <h2>Joueurs</h2>
     <div id="players-list"></div>
     <div class="form-row">
-      <input id="new-player-name" placeholder="Nouveau joueur">
-      <button id="add-player" class="primary">Ajouter</button>
+      <input id="new-player-name" class="edits" placeholder="Nouveau joueur">
+      <button id="add-player" class="primary edits">Ajouter</button>
     </div>
   </section>
 </template>
@@ -186,7 +186,7 @@
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="https://apis.google.com/js/api.js" async defer></script>
 <script type="module">
-  const release = new URL(location.href).searchParams.get('_scores_release') || '2.5.0';
+  const release = new URL(location.href).searchParams.get('_scores_release') || '2.6.0';
   const stylesheet = document.querySelector('link[rel="stylesheet"][href="style.css"]');
   if (stylesheet) stylesheet.href = 'style.css?v=' + encodeURIComponent(release);
   import('./app.js?v=' + encodeURIComponent(release)).catch(error => {
