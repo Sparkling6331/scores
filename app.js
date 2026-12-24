@@ -1,5 +1,5 @@
 // app.js — main controller for Scores Famille
-const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.3.0';
+const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.4.0';
 const [drive, stats, ui, fx, { createPanels }] = await Promise.all([
   import('./drive.js?v=' + encodeURIComponent(assetVersion)),
   import('./stats.js?v=' + encodeURIComponent(assetVersion)),
@@ -9,7 +9,7 @@ const [drive, stats, ui, fx, { createPanels }] = await Promise.all([
 ]);
 
 // Application release number (independent of the database revision).
-const APP_VERSION = '2.3.0';
+const APP_VERSION = '2.4.0';
 document.querySelector('#topbar h1').prepend(ui.mark());
 
 // ---------- State ----------
@@ -484,6 +484,14 @@ async function afterSignIn(welcomeEl) {
     welcomeEl.querySelector('#btn-signin').hidden = true;
     welcomeEl.querySelector('#setup-actions').hidden = false;
     const setup = welcomeEl.querySelector('#setup-actions');
+    if (fid) {
+      // This device already had a database: lead back to it rather than to a new one.
+      const pick = setup.querySelector('#btn-pick-db');
+      const hint = setup.querySelector('#relink');
+      hint.hidden = false;
+      pick.classList.add('primary');
+      hint.after(pick);
+    }
     const importInput = setup.querySelector('#import-db-file');
     const buttons = [...setup.querySelectorAll('button')];
     let creating = false;
