@@ -1,5 +1,5 @@
 // app.js — main controller for Scores Famille
-const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.10.2';
+const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.10.3';
 const { T, LANGS, lang, chosen, locale, setLang, translatePage } = await import('./i18n.js?v=' + encodeURIComponent(assetVersion));
 const [drive, stats, ui, fx, { createPanels }, { createGuide }] = await Promise.all([
   import('./drive.js?v=' + encodeURIComponent(assetVersion)),
@@ -11,7 +11,7 @@ const [drive, stats, ui, fx, { createPanels }, { createGuide }] = await Promise.
 ]);
 
 // Application release number (independent of the database revision).
-const APP_VERSION = '2.10.2';
+const APP_VERSION = '2.10.3';
 translatePage(document.body);
 if (lang !== 'fr') {
   document.querySelector('link[rel=manifest]').href = `manifest-${lang}.json`;
@@ -789,6 +789,13 @@ function languageField() {
   ...Object.entries(LANGS).map(([code, name]) => el('option', { value: code, lang: code, selected: code === chosen }, name))));
 }
 
+/** Un nouvel onglet : quitter l'app obligerait à se reconnecter. */
+function publicPages() {
+  const folder = lang === 'fr' ? '' : `${lang}/`;
+  return [['presentation', T('Présentation')], ['confidentialite', T('Confidentialité')], ['conditions', T('Conditions')]]
+    .map(([page, label]) => el('a', { href: `${folder}${page}.html`, target: '_blank', rel: 'noopener' }, label));
+}
+
 function renderTopbar() {
   const u = drive.getUser();
   const ub = $('#userbox');
@@ -822,7 +829,8 @@ function renderTopbar() {
         if (state.pendingSave || state.saving) return showToast(T('Attends la fin de la synchronisation.'), 2600);
         drive.signOut();
         location.reload();
-      } }, T('Déconnexion'))
+      } }, T('Déconnexion')),
+      el('small', { class: 'pages' }, ...publicPages()),
     );
     menu.append(box);
     ub.append(menu);
