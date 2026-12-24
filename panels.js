@@ -7,6 +7,8 @@
 // <dialog> fournit le piège à focus, la touche Échap et l'inertie du reste de la page.
 // Il couvre tout l'écran et sert de voile ; pas de flou (voir l'en-tête de fx.js).
 
+const { T } = await import('./i18n.js' + new URL(import.meta.url).search);
+
 let serial = 0;
 
 export function createPanels({ el, calm }) {
@@ -51,20 +53,20 @@ export function createPanels({ el, calm }) {
 
   return {
     // → true si l'action est confirmée, false sinon.
-    ask: options => open({ cancel: 'Annuler', ...options }),
+    ask: options => open({ cancel: T('Annuler'), ...options }),
     // → le texte saisi, ou null si la personne annule.
     askText: ({ value = '', label, ...options }) => open({
-      cancel: 'Annuler', ...options,
+      cancel: T('Annuler'), ...options,
       field: el('input', { type: 'text', value, 'aria-label': label, autocomplete: 'off', enterkeyhint: 'done' }),
     }),
     // → la valeur du choix touché, ou null si la personne annule.
-    choose: options => open({ cancel: 'Annuler', ...options }),
-    tell: options => open({ action: 'Compris', ...options }),
+    choose: options => open({ cancel: T('Annuler'), ...options }),
+    tell: options => open({ action: T('Compris'), ...options }),
     // Texte à copier à la main quand le presse-papiers est refusé.
     showText: ({ value, label, ...options }) => {
       const field = el('textarea', { readonly: true, rows: 6, 'aria-label': label });
       field.value = value;
-      return open({ action: 'Fermer', ...options, field });
+      return open({ action: T('Fermer'), ...options, field });
     },
   };
 }

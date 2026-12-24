@@ -11,6 +11,8 @@
 //
 // File ID is cached in localStorage per-account.
 
+const { T } = await import('./i18n.js' + new URL(import.meta.url).search);
+
 const DRIVE_FILE_PREFIX = 'scores-famille-db';
 const DRIVE_API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3';
@@ -53,7 +55,7 @@ export function init({ clientId, onDbChange, onSyncStatus, onAccessChange }) {
           include_granted_scopes: false, // leaves out the wider access granted to versions before 2.4.0
           prompt: '',
           error_callback: () => {
-            signInRequest?.reject(new Error('Connexion Google interrompue.'));
+            signInRequest?.reject(new Error(T('Connexion Google interrompue.')));
             signInRequest = null;
           },
           callback: async resp => {
@@ -66,7 +68,7 @@ export function init({ clientId, onDbChange, onSyncStatus, onAccessChange }) {
             accessToken = resp.access_token;
             // Resolve identity before looking up pending saves for this account.
             await fetchUserInfo();
-            status('ok', 'Connecté');
+            status('ok', T('Connecté'));
             request?.resolve();
           },
         });
@@ -126,7 +128,7 @@ async function driveFetch(url, opts = {}, externalSignal) {
   let r = await fetch(url, { ...opts, headers: hdrs, signal: makeSignal() });
 
   if (r.status === 401) {
-    status('warn', 'Renouvellement du token…');
+    status('warn', T('Renouvellement du token…'));
     if (!originalCallback) originalCallback = tokenClient.callback;
     await new Promise((resolve, reject) => {
       const refreshTimer = setTimeout(() => {
@@ -219,7 +221,7 @@ export function currentFile() { return { id: fileId, name: fileName, owner: file
 // The part of the file name chosen by the user.
 export function dbLabel(name) {
   const base = (name || '').replace(/\.json$/i, '');
-  if (!base || base === DRIVE_FILE_PREFIX) return 'Scores Famille';
+  if (!base || base === DRIVE_FILE_PREFIX) return T('Scores Famille');
   return base.startsWith(DRIVE_FILE_PREFIX + ' - ') ? base.slice(DRIVE_FILE_PREFIX.length + 3) : base;
 }
 
@@ -240,7 +242,7 @@ export async function readDbFile(id, externalSignal) {
   const meta = await metaR.json();
   let db;
   try { db = JSON.parse(text); } catch (e) { throw new Error('JSON invalide dans Drive'); }
-  if (![db?.players, db?.games, db?.matches].every(Array.isArray)) throw new Error('Ce fichier n’est pas une base Scores.');
+  if (![db?.players, db?.games, db?.matches].every(Array.isArray)) throw new Error(T('Ce fichier n’est pas une base Scores.'));
   return { id, name: meta.name, owner: meta.owners?.[0]?.displayName, revisionId: meta.headRevisionId,
     canEdit: meta.capabilities?.canEdit !== false, db };
 }
@@ -278,7 +280,7 @@ export async function saveDb(db, expectedRevisionId, externalSignal) {
   if (await isRefused(r)) {
     access = r.status === 404 ? 'lost' : 'read';
     saveRefused = access === 'read';
-    throw Object.assign(new Error('Enregistrement refusé par Google Drive'), { code: 'REFUSED', access });
+    throw Object.assign(new Error(T('Enregistrement refusé par Google Drive')), { code: 'REFUSED', access });
   }
   if (!r.ok) throw new Error('Drive save: ' + r.status + ' ' + (await r.text()));
   const j = await r.json();
@@ -310,7 +312,7 @@ export function startPoll(intervalMs = 10000) {
           const { db } = await loadDb();
           if (run === pollRun) {
             if (onChange) onChange(db);
-            status('ok', 'Synchronisé');
+            status('ok', T('Synchronisé'));
           }
         }
       }
@@ -335,7 +337,7 @@ export function setPollInterval(ms) {
 export function loadPicker() {
   if (pickerApiLoaded) return Promise.resolve();
   return new Promise((resolve, reject) => {
-    if (!window.gapi) return reject(new Error('gapi non chargé'));
+    if (!window.gapi) return reject(new Error(T('gapi non chargé')));
     gapi.load('picker', { callback: () => { pickerApiLoaded = true; resolve(); } });
   });
 }

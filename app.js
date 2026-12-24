@@ -1,5 +1,6 @@
 // app.js — main controller for Scores Famille
-const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.9.0';
+const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.10.0';
+const { T, LANGS, lang, chosen, locale, setLang, translatePage } = await import('./i18n.js?v=' + encodeURIComponent(assetVersion));
 const [drive, stats, ui, fx, { createPanels }, { createGuide }] = await Promise.all([
   import('./drive.js?v=' + encodeURIComponent(assetVersion)),
   import('./stats.js?v=' + encodeURIComponent(assetVersion)),
@@ -10,7 +11,8 @@ const [drive, stats, ui, fx, { createPanels }, { createGuide }] = await Promise.
 ]);
 
 // Application release number (independent of the database revision).
-const APP_VERSION = '2.9.0';
+const APP_VERSION = '2.10.0';
+translatePage(document.body);
 document.querySelector('#topbar h1').prepend(ui.mark());
 
 // ---------- State ----------
@@ -105,14 +107,14 @@ function mayEdit() {
 function accessMessage() {
   const { owner } = drive.currentFile();
   return state.access === 'lost'
-    ? { title: 'Base inaccessible', text: 'Cette base a été supprimée ou ne t’est plus partagée. Tes parties affichées ici peuvent ne plus être à jour.' }
-    : { title: 'Consultation seule', text: 'Tu peux consulter cette base, mais pas la modifier. Demande un accès Éditeur à ' + (owner || 'la personne qui l’a partagée') + '.' };
+    ? { title: T('Base inaccessible'), text: T('Cette base a été supprimée ou ne t’est plus partagée. Tes parties affichées ici peuvent ne plus être à jour.') }
+    : { title: T('Consultation seule'), text: T('Tu peux consulter cette base, mais pas la modifier. Demande un accès Éditeur à {0}.', (owner || T('la personne qui l’a partagée'))) };
 }
 function accessNote() {
   const { title, text } = accessMessage();
   return el('div', { class: 'card access-note', role: 'status' }, el('strong', {}, title), el('p', {}, text),
-    readPending() ? el('p', {}, 'Tes saisies non envoyées sont gardées sur cet appareil. Elles partiront si ton accès revient.') : null,
-    el('button', { onclick: () => { goto('home'); chooseDatabase(); } }, 'Changer de base'));
+    readPending() ? el('p', {}, T('Tes saisies non envoyées sont gardées sur cet appareil. Elles partiront si ton accès revient.')) : null,
+    el('button', { onclick: () => { goto('home'); chooseDatabase(); } }, T('Changer de base')));
 }
 // An entry interrupted by the loss of access is over: do not open it again.
 function dropOwnLocks() {
@@ -142,7 +144,7 @@ async function accessChanged(access) {
     }
   } catch (e) { console.warn('[access]', e); }
   render();
-  if (canEdit()) { syncbar('ok', 'Tu peux de nouveau modifier la base · synchronisé'); return; }
+  if (canEdit()) { syncbar('ok', T('Tu peux de nouveau modifier la base · synchronisé')); return; }
   syncbar('', '');
   tell(accessMessage());
 }
@@ -166,8 +168,8 @@ function restoreMatch(id) {
 }
 
 async function purgeMatch(id) {
-  if (!await ask({ title: 'Supprimer définitivement ?', text: 'Tu ne pourras plus restaurer cette partie dans Scores.',
-    picture: ui.icon('trash'), action: 'Supprimer', danger: true })) return;
+  if (!await ask({ title: T('Supprimer définitivement ?'), text: T('Tu ne pourras plus restaurer cette partie dans Scores.'),
+    picture: ui.icon('trash'), action: T('Supprimer'), danger: true })) return;
   const record = state.db.trash?.[id];
   if (!record || record.status !== 'deleted' || !record.match) { render(); return; }
   if (!mayEdit()) return;
@@ -204,11 +206,11 @@ const guide = createGuide({
   matchToShow: () => state.db.matches.findLast(m => m.status === 'ongoing') || state.db.matches.at(-1),
   fileName: () => drive.currentFile().name,
 });
-const listNames = names => names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' et ' + names.at(-1);
+const listNames = names => names.length < 2 ? names.join('') : T('{0} et {1}', names.slice(0, -1).join(', '), names.at(-1));
 const tpl = id => document.getElementById(id).content.firstElementChild.cloneNode(true);
 const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fmtDate = iso => { const d = new Date(iso); return d.toLocaleDateString('fr-FR'); };
-const fmtDateTime = iso => { const d = new Date(iso); return d.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }); };
+const fmtDate = iso => { const d = new Date(iso); return d.toLocaleDateString(locale); };
+const fmtDateTime = iso => { const d = new Date(iso); return d.toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' }); };
 
 let lastSyncTime = null;
 let syncbarFadeTimer = null;
@@ -217,19 +219,19 @@ function syncbar(state_, msg) {
   const b = $('#syncbar');
   if (state.pendingSave && state_ !== 'warn') {
     state_ = state.storageFailed ? 'error' : 'warn';
-    msg = state.storageFailed ? 'Sauvegarde locale impossible : ne ferme pas l’application.' : 'Données sauvegardées localement · synchronisation en attente';
+    msg = state.storageFailed ? T('Sauvegarde locale impossible : ne ferme pas l’application.') : T('Données sauvegardées localement · synchronisation en attente');
   }
   b.className = state_ || '';
   if (state_ === 'ok') {
     lastSyncTime = new Date();
-    const hhmm = lastSyncTime.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-    b.textContent = (msg || 'Synchronisé') + ' à ' + hhmm;
+    const hhmm = lastSyncTime.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+    b.textContent = T('{0} à {1}', (msg || T('Synchronisé')), hhmm);
     if (syncbarFadeTimer) clearTimeout(syncbarFadeTimer);
     syncbarFadeTimer = setTimeout(() => {
-      if (b.className === 'ok') { b.className = ''; b.textContent = 'Dernière sync : ' + hhmm; }
+      if (b.className === 'ok') { b.className = ''; b.textContent = T('Dernière sync : {0}', hhmm); }
     }, 5000);
   } else if (state_ === 'error') {
-    b.textContent = msg || 'Problème de synchronisation : vérifie ta connexion internet.';
+    b.textContent = msg || T('Problème de synchronisation : vérifie ta connexion internet.');
   } else {
     b.textContent = msg || '';
   }
@@ -362,7 +364,7 @@ function persistPending() {
   state.pendingSave = true;
   try {
     const key = pendingKey();
-    if (!key) throw new Error('Identité ou fichier indisponible');
+    if (!key) throw new Error(T('Identité ou fichier indisponible'));
     localStorage.setItem(key, JSON.stringify({ db: state.db }));
     state.storageFailed = false;
   } catch (_) { state.storageFailed = true; }
@@ -378,7 +380,7 @@ function scheduleSave() {
   if (!canEdit()) { console.warn('Modification ignorée : consultation seule'); return; }
   state.pendingGeneration++;
   persistPending();
-  syncbar('warn', state.storageFailed ? 'Sauvegarde locale impossible : ne ferme pas l’application.' : 'Synchronisation en attente');
+  syncbar('warn', state.storageFailed ? T('Sauvegarde locale impossible : ne ferme pas l’application.') : T('Synchronisation en attente'));
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => { saveTimer = null; doSave(); }, 800);
 }
@@ -388,7 +390,7 @@ function retryPending() {
 }
 window.addEventListener('online', retryPending);
 window.addEventListener('offline', () => {
-  if (state.db) syncbar('warn', state.storageFailed ? 'Sauvegarde locale impossible' : 'Hors connexion · synchronisation en attente');
+  if (state.db) syncbar('warn', state.storageFailed ? T('Sauvegarde locale impossible') : T('Hors connexion · synchronisation en attente'));
 });
 window.addEventListener('beforeunload', e => {
   if (state.pendingSave && state.storageFailed) { e.preventDefault(); e.returnValue = ''; }
@@ -406,7 +408,7 @@ async function doSave() {
   const safetyTimer = setTimeout(() => {
     if (state.saving) ac.abort(); // AbortError → catch → finally → state.saving = false
   }, 15000);
-  syncbar('warn', 'Sync…');
+  syncbar('warn', T('Sync…'));
   try {
     normalizeTrash(state.db);
     state.db.updatedAt = new Date().toISOString();
@@ -414,7 +416,7 @@ async function doSave() {
     try {
       state.revisionId = await drive.saveDb(state.db, state.revisionId, ac.signal);
       if (generation === state.pendingGeneration) clearPending();
-      syncbar('ok', 'Synchronisé');
+      syncbar('ok', T('Synchronisé'));
     } catch (e) {
       if (e.code === 'CONFLICT') {
         const { db: remote, revisionId } = await drive.loadDb(ac.signal);
@@ -423,7 +425,7 @@ async function doSave() {
         state.revisionId = revisionId;
         state.revisionId = await drive.saveDb(state.db, state.revisionId, ac.signal);
         if (generation === state.pendingGeneration) clearPending();
-        syncbar('ok', 'Synchronisé (fusion)');
+        syncbar('ok', T('Synchronisé (fusion)'));
         render();
       } else throw e;
     }
@@ -460,7 +462,7 @@ async function init() {
 function readScoresImport(text) {
   let db;
   try { db = JSON.parse(text); }
-  catch (_) { throw new Error('Ce fichier ne contient pas de JSON valide.'); }
+  catch (_) { throw new Error(T('Ce fichier ne contient pas de JSON valide.')); }
 
   const obj = x => !!x && typeof x === 'object' && !Array.isArray(x);
   const name = x => typeof x === 'string' && x.trim().length > 0;
@@ -489,7 +491,7 @@ function readScoresImport(text) {
         name(g.name) && ['low', 'high'].includes(g.scoreDir) && rule(g.end)) || !unique(db.games) ||
       !Array.isArray(db.matches) || !db.matches.every(match) || !unique(db.matches) ||
       (db.trash != null && !trashValid(db.trash))) {
-    throw new Error('Choisis un fichier JSON de sauvegarde compatible avec Scores.');
+    throw new Error(T('Choisis un fichier JSON de sauvegarde compatible avec Scores.'));
   }
   return {
     version: Number.isSafeInteger(db.version) && db.version > 0 ? db.version : 1,
@@ -513,16 +515,17 @@ async function renderWelcome({ waiting = false } = {}) {
   screen.appendChild(v);
   v.querySelector('.hero').append(ui.cards());
   v.querySelector('#try-demo').onclick = startDemo;
+  v.append(languageField());
   const btn = v.querySelector('#btn-signin');
   btn.disabled = waiting;
-  if (waiting) btn.textContent = 'Chargement de Google…';
+  if (waiting) btn.textContent = T('Chargement de Google…');
   btn.onclick = async () => {
     btn.disabled = true;
     v.querySelector('#try-demo').hidden = true;
     try {
       await drive.signIn();
       await afterSignIn(v);
-    } catch (e) { btn.disabled = false; v.querySelector('#try-demo').hidden = false; tell({ title: 'Connexion échouée', text: e.message }); }
+    } catch (e) { btn.disabled = false; v.querySelector('#try-demo').hidden = false; tell({ title: T('Connexion échouée'), text: e.message }); }
   };
 }
 
@@ -542,7 +545,7 @@ async function afterSignIn(welcomeEl) {
   // A failed search must not look like an empty Drive: the person would create a second database.
   let found;
   try { found = await drive.listDbFiles(); }
-  catch (e) { throw new Error('Impossible de chercher tes bases dans Google Drive. Vérifie ta connexion, puis réessaie.'); }
+  catch (e) { throw new Error(T('Impossible de chercher tes bases dans Google Drive. Vérifie ta connexion, puis réessaie.')); }
   if (found.length === 1) return enterDb(await drive.readDbFile(found[0].id));
   // Otherwise show setup actions
   if (welcomeEl) {
@@ -555,19 +558,19 @@ async function afterSignIn(welcomeEl) {
       setup.querySelector('#setup-title').textContent = title;
       setup.querySelector('#setup-text').textContent = text;
       create.classList.remove('primary');
-      create.textContent = 'Créer une nouvelle base';
+      create.textContent = T('Créer une nouvelle base');
     };
     if (found.length) {
-      explain('Quelle base ouvrir ?', 'Tu pourras en changer dans les réglages.');
+      explain(T('Quelle base ouvrir ?'), T('Tu pourras en changer dans les réglages.'));
       setup.querySelector('#found-dbs').append(...found.map(f => el('button', { type: 'button', onclick: async () => {
         try { enterDb(await drive.readDbFile(f.id)); }
-        catch (e) { tell({ title: 'Ouverture impossible', text: e.message }); }
+        catch (e) { tell({ title: T('Ouverture impossible'), text: e.message }); }
       } }, drive.dbLabel(f.name) + ' · ' + dbDetail(f))));
     } else if (fid) {
       // This device already had a database: lead back to it rather than to a new one.
       const pick = setup.querySelector('#btn-pick-db');
-      explain('Retrouve ta base', 'Tes parties sont dans une base partagée. Ouvre-la et choisis le fichier « scores-famille-db ». Google ne le demande qu’une fois par compte.');
-      pick.textContent = 'Ouvrir la base partagée';
+      explain(T('Retrouve ta base'), T('Tes parties sont dans une base partagée. Ouvre-la et choisis le fichier « scores-famille-db ». Google ne le demande qu’une fois par compte.'));
+      pick.textContent = T('Ouvrir la base partagée');
       pick.classList.add('primary');
       create.before(pick);
     }
@@ -585,7 +588,7 @@ async function afterSignIn(welcomeEl) {
         if (name === null) return;
         normalizeTrash(db);
         enterDb({ ...await drive.createDbFile(db, name), db });
-      } catch (e) { tell({ title: 'Création de la base impossible', text: e.message }); }
+      } catch (e) { tell({ title: T('Création de la base impossible'), text: e.message }); }
       finally {
         creating = false;
         buttons.forEach(b => { b.disabled = false; });
@@ -598,27 +601,26 @@ async function afterSignIn(welcomeEl) {
       importInput.value = '';
       if (!file) return;
       return createNewDb(async () => {
-        if (file.size > 20 * 1024 * 1024) throw new Error('Le fichier dépasse la limite de 20 Mo.');
+        if (file.size > 20 * 1024 * 1024) throw new Error(T('Le fichier dépasse la limite de 20 Mo.'));
         const db = readScoresImport(await file.text());
         const ok = await ask({
-          title: 'Créer cette base ?',
-          text: 'Elle contiendra ' + db.players.length + ' joueur(s) et ' + db.matches.length +
-            ' partie(s) dans ton Google Drive. Une base existante ne sera pas remplacée.',
-          action: 'Créer',
+          title: T('Créer cette base ?'),
+          text: T('Elle contiendra {0} joueur(s) et {1} partie(s) dans ton Google Drive. Une base existante ne sera pas remplacée.', db.players.length, db.matches.length),
+          action: T('Créer'),
         });
         return ok ? db : null;
       });
     };
     setup.querySelector('#btn-create-db-seed').onclick = () => createNewDb(async () => {
       const res = await fetch('./seed.json?v=' + encodeURIComponent(assetVersion), { cache: 'no-store' });
-      if (!res.ok) throw new Error('Exemple de démonstration indisponible.');
+      if (!res.ok) throw new Error(T('Exemple de démonstration indisponible.'));
       return readScoresImport(await res.text());
     });
     welcomeEl.querySelector('#btn-pick-db').onclick = async () => {
       try {
         enterDb(await drive.readDbFile((await drive.pickFile()).id));
       } catch (e) {
-        if (e.message !== 'Picker annulé') tell({ title: 'Ouverture impossible', text: e.message });
+        if (e.message !== 'Picker annulé') tell({ title: T('Ouverture impossible'), text: e.message });
       }
     };
   }
@@ -639,14 +641,14 @@ function enterDb(file) {
 }
 
 function dbDetail(f) {
-  return [f.ownedByMe === false && 'partagée par ' + (f.owners?.[0]?.displayName || 'un proche'),
-    f.modifiedTime && 'modifiée le ' + fmtDate(f.modifiedTime)].filter(Boolean).join(' · ');
+  return [f.ownedByMe === false && T('partagée par {0}', (f.owners?.[0]?.displayName || T('un proche'))),
+    f.modifiedTime && T('modifiée le {0}', fmtDate(f.modifiedTime))].filter(Boolean).join(' · ');
 }
 
 // A change that is not in Drive yet belongs to the open database: never switch before it is saved.
 function switchBlocker() {
-  if (['match', 'newMatch'].includes(state.currentScreen)) return 'Reviens d’abord à l’écran Parties.';
-  if (state.pendingSave || state.saving || saveTimer || state.saveQueued) return 'Attends la fin de la synchronisation.';
+  if (['match', 'newMatch'].includes(state.currentScreen)) return T('Reviens d’abord à l’écran Parties.');
+  if (state.pendingSave || state.saving || saveTimer || state.saveQueued) return T('Attends la fin de la synchronisation.');
   return null;
 }
 
@@ -658,19 +660,19 @@ async function switchDb(load) {
     const blocker = switchBlocker();
     if (blocker) { showToast(blocker, 2600); return false; }
     enterDb(file);
-    showToast('Base ouverte : ' + drive.dbLabel(file.name), 2600);
+    showToast(T('Base ouverte : {0}', drive.dbLabel(file.name)), 2600);
     return true;
   } catch (e) {
-    if (e.message !== 'Picker annulé') tell({ title: 'Ouverture impossible', text: e.message });
+    if (e.message !== 'Picker annulé') tell({ title: T('Ouverture impossible'), text: e.message });
     return false;
   }
 }
 
 async function askDbName() {
-  const name = await askText({ title: 'Nouvelle base', text: 'Donne-lui un nom, par exemple « Vacances ».', label: 'Nom de la base', action: 'Continuer' });
+  const name = await askText({ title: T('Nouvelle base'), text: T('Donne-lui un nom, par exemple « Vacances ».'), label: T('Nom de la base'), action: T('Continuer') });
   if (name === null) return null;
   const clean = name.replace(/\s+/g, ' ').trim().slice(0, 60);
-  if (!clean) { showToast('Donne un nom à la base.', 2600); return null; }
+  if (!clean) { showToast(T('Donne un nom à la base.'), 2600); return null; }
   return clean;
 }
 
@@ -678,10 +680,10 @@ async function newDatabase() {
   const name = await askDbName();
   if (!name) return;
   const content = state.db.players.length + state.db.games.length === 0 ? 'empty' : await choose({
-    title: 'Que contient « ' + name + ' » ?', text: 'La base actuelle ne change pas.',
+    title: T('Que contient « {0} » ?', name), text: T('La base actuelle ne change pas.'),
     options: [
-      { value: 'copy', label: 'Mêmes joueurs et mêmes jeux', detail: 'Sans aucune partie' },
-      { value: 'empty', label: 'Rien, je pars de zéro' },
+      { value: 'copy', label: T('Mêmes joueurs et mêmes jeux'), detail: T('Sans aucune partie') },
+      { value: 'empty', label: T('Rien, je pars de zéro') },
     ],
   });
   if (!content) return;
@@ -695,7 +697,7 @@ async function newDatabase() {
     }
     return { ...await drive.createDbFile(db, name), db };
   });
-  if (created) tell({ title: 'Base créée', text: 'Pour l’instant, elle n’est visible que par toi. Pour jouer à plusieurs, partage le fichier « ' + drive.currentFile().name + ' » en Éditeur depuis Google Drive.' });
+  if (created) tell({ title: T('Base créée'), text: T('Pour l’instant, elle n’est visible que par toi. Pour jouer à plusieurs, partage le fichier « {0} » en Éditeur depuis Google Drive.', drive.currentFile().name) });
 }
 
 async function chooseDatabase() {
@@ -703,16 +705,16 @@ async function chooseDatabase() {
   if (blocker) return showToast(blocker, 2600);
   let files;
   try { files = await drive.listDbFiles(); }
-  catch (e) { return tell({ title: 'Bases introuvables', text: 'Vérifie ta connexion, puis réessaie.' }); }
+  catch (e) { return tell({ title: T('Bases introuvables'), text: T('Vérifie ta connexion, puis réessaie.') }); }
   const current = drive.currentFile();
   if (!files.some(f => f.id === current.id)) files.unshift(current);
   const choice = await choose({
-    title: 'Changer de base',
+    title: T('Changer de base'),
     options: [
       ...files.map(f => ({ value: f.id, label: drive.dbLabel(f.name), current: f.id === current.id,
         detail: [f.id === current.id && 'ouverte', dbDetail(f)].filter(Boolean).join(' · ') })),
-      { value: 'shared', label: 'Ouvrir une base partagée', detail: 'Choisir le fichier dans Google Drive' },
-      { value: 'new', label: 'Créer une nouvelle base' },
+      { value: 'shared', label: T('Ouvrir une base partagée'), detail: T('Choisir le fichier dans Google Drive') },
+      { value: 'new', label: T('Créer une nouvelle base') },
     ],
   });
   if (!choice || choice === current.id) return;
@@ -744,8 +746,8 @@ function startDemo() {
     };
   });
   state.db = { ...emptyDb(), players, games, matches };
-  $('#syncbar').textContent = 'Démo · les modifications seront perdues en quittant';
-  guide.show({ screen: 'home', target: 'resume', text: 'Pour essayer, touche « Reprendre », puis note une manche.' });
+  $('#syncbar').textContent = T('Démo · les modifications seront perdues en quittant');
+  guide.show({ screen: 'home', target: 'resume', text: T('Pour essayer, touche « Reprendre », puis note une manche.') });
 }
 
 function face(p, size, mood) {
@@ -769,20 +771,32 @@ function podiumStage(entries, players) {
 }
 
 let lastSlot = 0;
+function languageField() {
+  return el('label', { class: 'language' }, T('Langue'), el('select', {
+    onchange: e => {
+      if (state.pendingSave || state.saving) { e.target.value = chosen; return showToast(T('Attends la fin de la synchronisation.'), 2600); }
+      setLang(e.target.value);
+      location.reload();
+    },
+  }, el('option', { value: '' }, T('Automatique')),
+  ...Object.entries(LANGS).map(([code, name]) => el('option', { value: code, lang: code, selected: code === chosen }, name))));
+}
+
 function renderTopbar() {
   const u = drive.getUser();
   const ub = $('#userbox');
   ub.replaceChildren();
   if (state.demo) {
-    ub.append(el('button', { onclick: () => location.reload() }, 'Quitter la démo'));
+    ub.append(el('button', { onclick: () => location.reload() }, T('Quitter la démo')));
   } else {
-    const menu = el('details', {}, el('summary', {}, 'Réglages'));
+    const menu = el('details', {}, el('summary', {}, T('Réglages')));
     const box = el('div', { class: 'settings card' },
-      el('strong', {}, u.name || u.email || 'Compte Google'),
-      el('small', {}, 'Scores · v' + APP_VERSION),
-      state.db ? el('div', {}, 'Base : ' + drive.dbLabel(drive.currentFile().name)) : null,
-      state.db ? el('button', { onclick: () => { menu.open = false; chooseDatabase(); } }, 'Changer de base') : null,
-      el('label', {}, 'Couleur ', el('input', {
+      el('strong', {}, u.name || u.email || T('Compte Google')),
+      el('small', {}, T('Scores · v{0}', APP_VERSION)),
+      state.db ? el('div', {}, T('Base : {0}', drive.dbLabel(drive.currentFile().name))) : null,
+      state.db ? el('button', { onclick: () => { menu.open = false; chooseDatabase(); } }, T('Changer de base')) : null,
+      languageField(),
+      el('label', {}, T('Couleur'), el('input', {
         type: 'color', value: localStorage.getItem('scores.accentColor') || '#103d39',
         oninput: e => applyAccentColor(e.target.value),
       })),
@@ -792,24 +806,24 @@ function renderTopbar() {
           document.documentElement.style.removeProperty(prop);
         }
         renderTopbar();
-      } }, 'Couleur par défaut'),
-      el('label', {}, 'Animations ', el('input', {
+      } }, T('Couleur par défaut')),
+      el('label', {}, T('Animations'), el('input', {
         type: 'checkbox', class: 'switch', checked: fx.animationsEnabled(),
         onchange: e => { fx.setAnimations(e.target.checked); fx.pop(e.target); },
       })),
       el('button', { onclick: () => {
-        if (state.pendingSave || state.saving) return showToast('Attends la fin de la synchronisation.', 2600);
+        if (state.pendingSave || state.saving) return showToast(T('Attends la fin de la synchronisation.'), 2600);
         drive.signOut();
         location.reload();
-      } }, 'Déconnexion')
+      } }, T('Déconnexion'))
     );
     menu.append(box);
     ub.append(menu);
   }
-  if (state.db) ub.prepend(el('button', { class: 'help', 'aria-label': 'Aide', title: 'Aide', onclick: guide.help }, '?'));
+  if (state.db) ub.prepend(el('button', { class: 'help', 'aria-label': T('Aide'), title: T('Aide'), onclick: guide.help }, '?'));
 
-  const nav = [['home','Parties','home'], ['history','Historique','time'],
-    ['stats','Palmarès','stats'], ['players','Collection','box']];
+  const nav = [['home',T('Parties'),'home'], ['history',T('Historique'),'time'],
+    ['stats',T('Palmarès'),'stats'], ['players',T('Collection'),'box']];
   const section = ({ games: 'players', match: 'home', newMatch: 'home' })[state.currentScreen] || state.currentScreen;
   for (const bar of [$('#tabs'), $('#tabbar')]) {
     bar.replaceChildren();
@@ -839,7 +853,7 @@ function renderTopbar() {
 
 function collectionTabs(screen) {
   const bar = el('div', { class: 'collection-tabs' });
-  for (const [id, label] of [['players', 'Joueurs'], ['games', 'Jeux']]) {
+  for (const [id, label] of [['players', T('Joueurs')], ['games', T('Jeux')]]) {
     bar.append(el('button', {
       class: id === state.currentScreen ? 'primary' : '',
       onclick: () => goto(id),
@@ -906,9 +920,9 @@ function renderScreen() {
     console.error('[render]', e);
     s.innerHTML = '';
     s.appendChild(el('div', { class: 'card', style: 'margin:20px;' },
-      el('p', { style: 'color:var(--bad); font-weight:700;' }, '⚠️ Erreur d\'affichage'),
+      el('p', { style: 'color:var(--bad); font-weight:700;' }, T('⚠️ Erreur d\'affichage')),
       el('p', { style: 'color:var(--muted); font-size:14px;' }, e.message || String(e)),
-      el('button', { class: 'primary', onclick: () => goto('home') }, 'Retour à l\'accueil')
+      el('button', { class: 'primary', onclick: () => goto('home') }, T('Retour à l\'accueil'))
     ));
   }
 }
@@ -942,24 +956,24 @@ function renderHome(screen) {
     const rule = endRuleOfMatch(m, game || { end: { type: 'manual' } });
     const step = (m.rounds.at(-1)?.n || 0) + 1;
     const leading = game && m.rounds.length ? stats.winnersOfMatch(m, game) : [];
-    const goal = rule.type === 'rounds' ? ' sur ' + rule.value :
-      rule.type === 'threshold' ? ' · Seuil ' + rule.value : '';
+    const goal = rule.type === 'rounds' ? ' ' + T('sur {0}', rule.value) :
+      rule.type === 'threshold' ? ' · ' + T('Seuil {0}', rule.value) : '';
     hero.append(
-      el('span', { class: 'eyebrow' }, '●  En cours'),
-      el('h2', {}, game?.name || 'Jeu inconnu'),
-      el('div', { class: 'step' }, 'Manche ' + step + goal),
+      el('span', { class: 'eyebrow' }, T('●  En cours')),
+      el('h2', {}, game?.name || T('Jeu inconnu')),
+      el('div', { class: 'step' }, T('Manche {0}{1}', step, goal)),
       el('div', { class: 'faces', title: m.playerIds.map(id => players[id]?.name).join(', ') },
         ...m.playerIds.map(id => portrait(players[id], { size: 34, crowned: leading.includes(id), mood: leading.includes(id) ? 'happy' : null }))),
-      el('button', { onclick: () => open(m) }, canEdit() ? 'Reprendre' : 'Voir la partie', ui.icon('go'))
+      el('button', { onclick: () => open(m) }, canEdit() ? T('Reprendre') : T('Voir la partie'), ui.icon('go'))
     );
   } else {
-    hero.append(el('span', { class: 'eyebrow' }, 'Scores Famille'), el('h2', {}, 'On joue ?'));
+    hero.append(el('span', { class: 'eyebrow' }, T('Scores Famille')), el('h2', {}, T('On joue ?')));
     hero.append(create);
     if (!state.db.games.length || state.db.players.length < 2) {
       create.remove();
-      hero.append(el('p', {}, 'Ajoute un jeu et au moins deux joueurs pour commencer.'),
+      hero.append(el('p', {}, T('Ajoute un jeu et au moins deux joueurs pour commencer.')),
         el('button', { class: 'edits', onclick: () => goto(state.db.players.length < 2 ? 'players' : 'games') },
-          state.db.players.length < 2 ? 'Ajouter des joueurs' : 'Ajouter un jeu', ui.icon('go')));
+          state.db.players.length < 2 ? T('Ajouter des joueurs') : T('Ajouter un jeu'), ui.icon('go')));
     }
   }
   const firstSteps = guide.checklist();
@@ -968,16 +982,15 @@ function renderHome(screen) {
   function summary(m) {
     const game = games[m.gameId];
     const wins = game ? stats.winnersOfMatch(m, game) : [];
-    const result = wins.length ? wins.map(id => players[id]?.name).join(' & ') +
-      ' · ' + stats.totalsOfMatch(m)[wins[0]] + ' pts' : 'Sans score';
+    const result = wins.length ? T('{0} · {1} pts', wins.map(id => players[id]?.name).join(' & '), stats.totalsOfMatch(m)[wins[0]]) : T('Sans score');
     const detail = m.status === 'finished' ? fmtDate(m.endedAt || m.startedAt) + ' · ' + result :
-      'En cours · ' + m.playerIds.map(id => players[id]?.name).join(', ');
+      T('En cours · {0}', m.playerIds.map(id => players[id]?.name).join(', '));
     return el('button', { class: 'summary', onclick: () => open(m) },
       ui.gameTile(state.db.games.indexOf(game)),
-      el('span', {}, el('strong', {}, game?.name || 'Jeu inconnu'), el('small', {}, detail)), ui.icon('next'));
+      el('span', {}, el('strong', {}, game?.name || T('Jeu inconnu')), el('small', {}, detail)), ui.icon('next'));
   }
   if (ongoing.length > 1) v.querySelector('#ongoing-list').append(
-    el('h2', {}, 'Autres parties en cours'), el('div', { class: 'panel' }, ...ongoing.slice(1).map(summary)));
+    el('h2', {}, T('Autres parties en cours')), el('div', { class: 'panel' }, ...ongoing.slice(1).map(summary)));
   v.querySelector('#all-history').onclick = () => goto('history');
   const list = v.querySelector('#recent-list');
   if (recent.length) list.append(el('div', { class: 'panel' }, ...recent.map(summary)));
@@ -991,12 +1004,12 @@ function matchCard(m, games, players, opts = {}) {
   const c = el('div', { class: 'match-card', ...(opts.readOnly ? {} : { onclick: () => goto('match', { matchId: m.id }) }) });
   const metaSpan = m.status === 'finished'
     ? el('span', { class: 'meta' }, fmtDate(m.endedAt || m.startedAt))
-    : el('span', { class: 'meta live' }, el('span', { class: 'live-dot' }), 'En cours');
+    : el('span', { class: 'meta live' }, el('span', { class: 'live-dot' }), T('En cours'));
   const right = el('div', { style: 'display:flex; align-items:center; gap:8px;' }, metaSpan);
   if (m.status === 'finished' && !opts.readOnly) {
     right.appendChild(el('button', {
       class: 'edits', style: 'padding:4px 8px; min-height:32px;',
-      title: 'Rejouer (même jeu, mêmes joueurs)',
+      title: T('Rejouer (même jeu, mêmes joueurs)'),
       onclick: (e) => { e.stopPropagation(); duplicateMatch(m); },
     }, ui.icon('again')));
   }
@@ -1004,12 +1017,12 @@ function matchCard(m, games, players, opts = {}) {
     right.appendChild(el('button', {
       class: 'danger edits',
       style: 'padding:4px 8px; min-height:32px;',
-      title: 'Supprimer',
+      title: T('Supprimer'),
       onclick: (e) => { e.stopPropagation(); deleteMatch(m.id); },
     }, ui.icon('trash')));
   }
   const top = el('div', { class: 'top' },
-    el('h3', {}, g?.name || '(jeu inconnu)'),
+    el('h3', {}, g?.name || T('(jeu inconnu)')),
     right,
   );
   c.appendChild(top);
@@ -1061,14 +1074,14 @@ function renderNewMatch(screen) {
     c.innerHTML = '';
     if (!g) return;
     let endTxt = '';
-    if (g.end.type === 'threshold') endTxt = `Fin: seuil ${g.end.value} (${g.scoreDir === 'low' ? 'bas gagne' : 'haut gagne'})`;
-    else if (g.end.type === 'rounds') endTxt = `Fin: ${g.end.value} manches (${g.scoreDir === 'low' ? 'bas gagne' : 'haut gagne'})`;
-    else endTxt = `Fin: manuelle (${g.scoreDir === 'low' ? 'bas gagne' : 'haut gagne'})`;
+    if (g.end.type === 'threshold') endTxt = T('Fin: seuil {0} ({1})', g.end.value, g.scoreDir === 'low' ? T('bas gagne') : T('haut gagne'));
+    else if (g.end.type === 'rounds') endTxt = T('Fin: {0} manches ({1})', g.end.value, g.scoreDir === 'low' ? T('bas gagne') : T('haut gagne'));
+    else endTxt = T('Fin: manuelle ({0})', g.scoreDir === 'low' ? T('bas gagne') : T('haut gagne'));
     c.appendChild(el('small', {}, endTxt));
     // For Sushi-style "rounds" allow override per match
     if (g.end.type === 'rounds') {
       const wrap = el('div', { class: 'form-row' });
-      const lab = el('label', {}, 'Nombre de manches (par défaut ' + g.end.value + ')');
+      const lab = el('label', {}, T('Nombre de manches (par défaut {0})', g.end.value));
       const inp = el('input', { type: 'number', min: '1', value: g.end.value, id: 'nm-rounds' });
       lab.appendChild(inp);
       wrap.appendChild(lab);
@@ -1080,18 +1093,18 @@ function renderNewMatch(screen) {
   const pls = v.querySelector('#nm-players');
   const playerCountHint = el('div', {
     style: 'font-size:13px; margin-bottom:4px; color:var(--warn);',
-  }, '0 joueur sélectionné — minimum 2');
+  }, T('0 joueur sélectionné — minimum 2'));
   pls.parentElement.insertBefore(playerCountHint, pls);
   const updatePlayerCountHint = () => {
     const count = state.newMatch.playerIds.length;
     if (count === 0) {
-      playerCountHint.textContent = '0 joueur sélectionné — minimum 2';
+      playerCountHint.textContent = T('0 joueur sélectionné — minimum 2');
       playerCountHint.style.color = 'var(--warn)';
     } else if (count === 1) {
-      playerCountHint.textContent = '1 joueur sélectionné — il en faut au moins 2';
+      playerCountHint.textContent = T('1 joueur sélectionné — il en faut au moins 2');
       playerCountHint.style.color = 'var(--warn)';
     } else {
-      playerCountHint.textContent = `${count} joueurs sélectionnés ✓`;
+      playerCountHint.textContent = T('{0} joueurs sélectionnés ✓', count);
       playerCountHint.style.color = 'var(--good)';
     }
   };
@@ -1131,8 +1144,8 @@ function renderNewMatch(screen) {
   v.querySelector('#nm-cancel').onclick = () => goto('home');
   v.querySelector('#nm-start').onclick = () => {
     if (!mayEdit()) return;
-    if (state.newMatch.playerIds.length < 2) { haptic('error'); fx.shake(pls); return showToast('Sélectionne au moins 2 joueurs.', 2600); }
-    if (!state.newMatch.gameId) return showToast('Choisis un jeu.', 2600);
+    if (state.newMatch.playerIds.length < 2) { haptic('error'); fx.shake(pls); return showToast(T('Sélectionne au moins 2 joueurs.'), 2600); }
+    if (!state.newMatch.gameId) return showToast(T('Choisis un jeu.'), 2600);
     const game = state.db.games.find(g => g.id === state.newMatch.gameId);
     const m = {
       id: 'm_' + Math.random().toString(36).slice(2, 12),
@@ -1145,7 +1158,7 @@ function renderNewMatch(screen) {
     // For "rounds" games, allow custom value
     const customRounds = v.querySelector('#nm-rounds');
     if (game.end.type === 'rounds' && customRounds) {
-      if (!customRounds.value || !customRounds.reportValidity()) return showToast('Indique un nombre entier de manches supérieur à zéro.', 2600);
+      if (!customRounds.value || !customRounds.reportValidity()) return showToast(T('Indique un nombre entier de manches supérieur à zéro.'), 2600);
       m.endOverride = { type: 'rounds', value: customRounds.valueAsNumber };
     }
     state.db.matches.push(m);
@@ -1178,9 +1191,9 @@ async function deleteMatch(matchId) {
   if (!m) return;
   const game = state.db.games.find(g => g.id === m.gameId);
   if (!await ask({
-    title: 'Mettre à la corbeille ?',
-    text: (game?.name || 'Partie') + ' du ' + fmtDate(m.endedAt || m.startedAt) + '. Tu pourras la restaurer pendant 30 jours.',
-    picture: ui.icon('trash'), action: 'À la corbeille', danger: true,
+    title: T('Mettre à la corbeille ?'),
+    text: T('{0} du {1}. Tu pourras la restaurer pendant 30 jours.', (game?.name || T('Partie')), fmtDate(m.endedAt || m.startedAt)),
+    picture: ui.icon('trash'), action: T('À la corbeille'), danger: true,
   })) return;
   m = matchById(matchId);
   if (!m) { render(); return; }
@@ -1197,10 +1210,10 @@ async function deleteMatch(matchId) {
 // Render match metadata block with players list + editable date
 function renderMatchMeta(host, m, players) {
   host.innerHTML = '';
-  const namesTxt = m.playerIds.length + ' joueurs';
+  const namesTxt = T('{0} joueurs', m.playerIds.length);
   host.appendChild(document.createTextNode(namesTxt + ' — '));
   const dateField = m.status === 'finished' ? 'endedAt' : 'startedAt';
-  const label = m.status === 'finished' ? 'terminée le' : 'démarrée le';
+  const label = m.status === 'finished' ? T('terminée le') : T('démarrée le');
   host.appendChild(document.createTextNode(label + ' '));
   const isoToLocal = (iso) => {
     const d = new Date(iso);
@@ -1209,7 +1222,7 @@ function renderMatchMeta(host, m, players) {
   };
   const dateSpan = el('button', {
     class: 'editable-date',
-    title: 'Cliquer pour modifier',
+    title: T('Cliquer pour modifier'),
     style: 'text-decoration: underline dotted; cursor: pointer;',
     onclick: () => {
       if (!mayEdit()) return;
@@ -1234,7 +1247,7 @@ function renderMatchMeta(host, m, players) {
       const cancelBtn = el('button', {
         style: 'padding: 4px 8px; min-height: 32px; margin-left: 4px;',
         onclick: () => renderMatchMeta(host, m, players),
-      }, 'Annuler');
+      }, T('Annuler'));
       host.innerHTML = '';
       host.appendChild(document.createTextNode(namesTxt + ' — ' + label + ' '));
       host.appendChild(input);
@@ -1303,7 +1316,7 @@ function drawStarter(list, players, button) {
     row.classList.add('starts');
     fx.hop(row.querySelector('.portrait'), { iterations: 2 });
     haptic('success');
-    showToast((players[row.dataset.pid]?.name || '?') + ' commence !', 2600);
+    showToast(T('{0} commence !', players[row.dataset.pid]?.name || '?'), 2600);
     button.disabled = false;
   };
   step(fx.calm() ? winner : 0);
@@ -1311,20 +1324,20 @@ function drawStarter(list, players, button) {
 
 // Une phrase après chaque manche, choisie selon ce qui vient de se passer.
 function roundComment(m, game, n, leadersBefore, corrected) {
-  if (corrected) return 'Manche ' + n + ' corrigée';
+  if (corrected) return T('Manche {0} corrigée', n);
   const name = id => state.db.players.find(p => p.id === id)?.name || '?';
   const leaders = stats.winnersOfMatch(m, game);
   const rule = endRuleOfMatch(m, game);
   if (leaders.length === 1 && !leadersBefore.includes(leaders[0])) {
-    return name(leaders[0]) + (leadersBefore.length ? ' prend la tête !' : ' démarre en tête !');
+    return leadersBefore.length ? T('{0} prend la tête !', name(leaders[0])) : T('{0} démarre en tête !', name(leaders[0]));
   }
-  if (leaders.length === 1 && leadersBefore.length > 1) return name(leaders[0]) + ' se détache !';
+  if (leaders.length === 1 && leadersBefore.length > 1) return T('{0} se détache !', name(leaders[0]));
   if (rule.type === 'threshold') {
     const [id, total] = Object.entries(stats.totalsOfMatch(m)).sort((a, b) => b[1] - a[1])[0];
-    if (total >= rule.value * .8) return name(id) + ' est à ' + Number((rule.value - total).toFixed(8)) + ' pts du seuil';
+    if (total >= rule.value * .8) return T('{0} est à {1} pts du seuil', name(id), Number((rule.value - total).toFixed(8)));
   }
-  if (rule.type === 'rounds' && rule.value - m.rounds.length === 1) return 'Dernière manche !';
-  return 'Manche ' + n + ' enregistrée';
+  if (rule.type === 'rounds' && rule.value - m.rounds.length === 1) return T('Dernière manche !');
+  return T('Manche {0} enregistrée', n);
 }
 
 function renderMatch(screen) {
@@ -1349,14 +1362,14 @@ function renderMatch(screen) {
     const btn = v.querySelector('#m-end-manual');
     btn.hidden = false;
     btn.onclick = () => {
-      if (!m.rounds.length) return showToast('Saisis une première manche avant de terminer.', 2600);
+      if (!m.rounds.length) return showToast(T('Saisis une première manche avant de terminer.'), 2600);
       confirmEnd(m.id);
     };
   }
   // Delete button — added dynamically
   const actions = v.querySelector('.match-actions');
   const delBtn = el('button', {
-    class: 'danger edits', title: 'Supprimer la partie',
+    class: 'danger edits', title: T('Supprimer la partie'),
     onclick: () => deleteMatch(m.id),
   }, ui.icon('trash'));
   actions.insertBefore(delBtn, actions.firstChild);
@@ -1373,9 +1386,9 @@ function renderMatch(screen) {
   // Totals
   const totals = stats.totalsOfMatch(m);
   const rule = endRuleOfMatch(m, game);
-  const goal = rule.type === 'threshold' ? 'Seuil ' + rule.value :
-    rule.type === 'rounds' ? m.rounds.length + ' / ' + rule.value + ' manches' : 'Fin manuelle';
-  v.querySelector('#m-rule').textContent = (game.scoreDir === 'low' ? 'Minimum' : 'Maximum') + ' gagnant · ' + goal;
+  const goal = rule.type === 'threshold' ? T('Seuil {0}', rule.value) :
+    rule.type === 'rounds' ? T('{0} / {1} manches', m.rounds.length, rule.value) : T('Fin manuelle');
+  v.querySelector('#m-rule').textContent = (game.scoreDir === 'low' ? T('Minimum gagnant') : T('Maximum gagnant')) + ' · ' + goal;
   const leader = (() => {
     const vals = m.playerIds.map(p => totals[p]).filter(v => v != null);
     if (!vals.length) return null;
@@ -1414,7 +1427,7 @@ function renderMatch(screen) {
     );
     d.dataset.pid = pid;
     d.style.setProperty('--ink', inkOf(players[pid]));
-    if (isLead) title.append(el('span', { class: 'leader' }, m.status === 'finished' ? 'Victoire' : 'En tête'));
+    if (isLead) title.append(el('span', { class: 'leader' }, m.status === 'finished' ? T('Victoire') : T('En tête')));
     if (isLead) d.classList.add('lead');
     if (rule.type === 'threshold' && t >= rule.value) d.classList.add('threshold-reached');
     if (rule.type === 'threshold' && rule.value > 0) {
@@ -1423,7 +1436,7 @@ function renderMatch(screen) {
     }
     if (canEdit() && m.status === 'ongoing' && !editingRound) {
       d.classList.add('tappable-total');
-      d.title = 'Saisir la manche ' + nextN;
+      d.title = T('Saisir la manche {0}', nextN);
       d.setAttribute('role', 'button');
       d.tabIndex = 0;
       d.onkeydown = e => {
@@ -1443,7 +1456,7 @@ function renderMatch(screen) {
   });
   if (m.status === 'ongoing' && !m.rounds.length) {
     totalsEl.after(el('button', { class: 'starter', onclick: e => drawStarter(totalsEl, players, e.currentTarget) },
-      ui.icon('again'), 'Qui commence ?'));
+      ui.icon('again'), T('Qui commence ?')));
   }
 
   // Rounds table
@@ -1452,7 +1465,7 @@ function renderMatch(screen) {
   const table = el('table');
   const head = el('thead');
   const trh = el('tr');
-  trh.appendChild(el('th', {}, 'N°'));
+  trh.appendChild(el('th', {}, T('N°')));
   for (const pid of m.playerIds) trh.appendChild(el('th', {}, players[pid]?.name || '?'));
   if (m.status === 'ongoing') trh.appendChild(el('th', {}));
   head.appendChild(trh); table.appendChild(head);
@@ -1466,11 +1479,11 @@ function renderMatch(screen) {
       const sc = r.scores[pid];
       if (sc != null) running[pid] += Number(sc);
       tr.appendChild(el('td', {}, sc == null ? '–' : String(sc),
-        sc == null ? null : el('small', { title: 'Total' }, String(running[pid]))));
+        sc == null ? null : el('small', { title: T('Total') }, String(running[pid]))));
     }
     if (m.status === 'ongoing') {
       tr.appendChild(el('td', {},
-        el('button', { class: 'edit-round-btn edits', title: 'Corriger la manche ' + r.n,
+        el('button', { class: 'edit-round-btn edits', title: T('Corriger la manche {0}', r.n),
           onclick: () => claimLock(m.id, r.n)
         }, ui.icon('edit'))
       ));
@@ -1480,7 +1493,7 @@ function renderMatch(screen) {
   table.appendChild(tbody);
   re.appendChild(table);
   if (m.rounds.length > 1) {
-    const details = el('details', { class: 'card trend' }, el('summary', {}, 'Évolution des scores'));
+    const details = el('details', { class: 'card trend' }, el('summary', {}, T('Évolution des scores')));
     const inks = ui.distinctInks(m.playerIds.map(id => inkOf(players[id])));
     const series = m.playerIds.map((id, i) => {
       let total = 0;
@@ -1496,7 +1509,7 @@ function renderMatch(screen) {
     }
     const chart = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     chart.setAttribute('viewBox', '0 0 320 118');
-    chart.setAttribute('aria-label', 'Scores cumulés de la première à la dernière manche');
+    chart.setAttribute('aria-label', T('Scores cumulés de la première à la dernière manche'));
     const legend = el('div', { class: 'legend' });
     for (const line of series) {
       const curve = document.createElementNS(chart.namespaceURI, 'polyline');
@@ -1520,14 +1533,14 @@ function renderMatch(screen) {
     const names = wins.map(p => players[p]?.name).join(' & ');
     // Vraie fin de partie, ici ou sur un autre appareil ; pas une consultation de l’historique.
     const fresh = !_celebratedMatches.has(m.id) && Date.now() - Date.parse(m.endedAt) < 120000;
-    wb.append(el('div', { class: 'eyebrow' }, 'Résultat final'),
-      el('h2', {}, !wins.length ? 'Aucun score' : wins.length > 1 ? names + ' à égalité !' : names + ' gagne !'));
+    wb.append(el('div', { class: 'eyebrow' }, T('Résultat final')),
+      el('h2', {}, !wins.length ? T('Aucun score') : wins.length > 1 ? T('{0} à égalité !', names) : T('{0} gagne !', names)));
     if (wins.length) {
       const chasers = rankedPids.filter(id => totals[id] != null && !wins.includes(id));
       const gap = chasers.length ? Number(Math.abs(totals[chasers[0]] - totals[wins[0]]).toFixed(8)) : 0;
-      wb.append(el('p', {}, totals[wins[0]] + ' pts' + (gap ? ' · ' + gap + ' d’écart avec ' + (players[chasers[0]]?.name || '?') : '')));
+      wb.append(el('p', {}, T('{0} pts', totals[wins[0]]) + (gap ? ' · ' + T('{0} d’écart avec {1}', gap, players[chasers[0]]?.name || '?') : '')));
       const ranks = rankedPids.filter(id => totals[id] != null).slice(0, 3)
-        .map((pid, i, list) => ({ pid, value: totals[pid] + ' pts',
+        .map((pid, i, list) => ({ pid, value: T('{0} pts', totals[pid]),
           rank: list.findIndex(id => totals[id] === totals[pid]) + 1 }));
       const stage = podiumStage(ranks, players);
       if (fresh) stage.classList.add('rise');
@@ -1538,21 +1551,21 @@ function renderMatch(screen) {
     const bannerActions = el('div', { style: 'display:flex; gap:8px; justify-content:center; margin-top:12px; flex-wrap:wrap;' });
     bannerActions.appendChild(el('button', {
       class: 'edits', onclick: () => duplicateMatch(m),
-    }, 'Revanche'));
+    }, T('Revanche')));
     if (navigator.share || navigator.clipboard) {
       bannerActions.append(el('button', { onclick: async () => {
         const text = [game.name, ...rankedPids.map(id =>
-          (players[id]?.name || '?') + ' · ' + (totals[id] ?? '–') + ' pts')].join('\n');
+          T('{0} · {1} pts', (players[id]?.name || '?'), (totals[id] ?? '–')))].join('\n');
         try {
           if (navigator.share) await navigator.share({ text });
-          else { await navigator.clipboard.writeText(text); showToast('Résultat copié'); }
-        } catch (e) { if (e.name !== 'AbortError') showText({ title: 'Copier le résultat', text: 'Sélectionne le texte pour le copier.', label: 'Résultat', value: text }); }
-      } }, navigator.share ? 'Partager' : 'Copier le résultat'));
+          else { await navigator.clipboard.writeText(text); showToast(T('Résultat copié')); }
+        } catch (e) { if (e.name !== 'AbortError') showText({ title: T('Copier le résultat'), text: T('Sélectionne le texte pour le copier.'), label: T('Résultat'), value: text }); }
+      } }, navigator.share ? T('Partager') : T('Copier le résultat')));
     }
     bannerActions.appendChild(el('button', {
       class: 'edits', onclick: async () => {
-        if (!await ask({ title: 'Rouvrir la partie ?', text: 'Tu pourras ajouter des manches. Pour la finir, il faudra toucher « Terminer ».',
-          picture: ui.gameTile(state.db.games.findIndex(g => g.id === m.gameId)), action: 'Rouvrir' })) return;
+        if (!await ask({ title: T('Rouvrir la partie ?'), text: T('Tu pourras ajouter des manches. Pour la finir, il faudra toucher « Terminer ».'),
+          picture: ui.gameTile(state.db.games.findIndex(g => g.id === m.gameId)), action: T('Rouvrir') })) return;
         const current = matchById(m.id);
         if (!current) { render(); return; }
         if (!mayEdit()) return;
@@ -1565,7 +1578,7 @@ function renderMatch(screen) {
         scheduleSave();
         render();
       }
-    }, 'Rouvrir la partie'));
+    }, T('Rouvrir la partie')));
     wb.appendChild(bannerActions);
     v.querySelector('#m-end-manual').hidden = true;
     v.querySelector('#m-entry').innerHTML = '';
@@ -1593,16 +1606,16 @@ function renderEntry(host, m, game, n, players, prefill = null) {
   if (otherActive) {
     host.closest('.match').prepend(host);
     const lockDiv = el('div', { class: 'lock-info' });
-    const forceBtn = el('button', { class: 'danger edits', style: 'display:none;', onclick: () => { releaseLock(m.id, n); claimLock(m.id, n); } }, 'Forcer la libération');
+    const forceBtn = el('button', { class: 'danger edits', style: 'display:none;', onclick: () => { releaseLock(m.id, n); claimLock(m.id, n); } }, T('Forcer la libération'));
     host.appendChild(lockDiv);
-    host.appendChild(el('button', { onclick: () => render() }, 'Rafraîchir'));
+    host.appendChild(el('button', { onclick: () => render() }, T('Rafraîchir')));
     host.appendChild(forceBtn);
     const expiresAt = new Date(lock.expiresAt).getTime();
     const updateCountdown = () => {
       const secs = Math.max(0, Math.round((expiresAt - Date.now()) / 1000));
-      lockDiv.textContent = `🔒 ${lock.name || 'Un autre joueur'} saisit la manche ${n} (libère dans ${secs}s)`;
+      lockDiv.textContent = T('🔒 {0} saisit la manche {1} (libère dans {2}s)', lock.name || T('Un autre joueur'), n, secs);
       if (secs <= 0) {
-        lockDiv.textContent = `🔒 ${lock.name || 'Un autre joueur'} — verrouillage expiré`;
+        lockDiv.textContent = T('🔒 {0} — verrouillage expiré', lock.name || T('Un autre joueur'));
         forceBtn.style.display = '';
         clearInterval(lockCountdownTimer);
         lockCountdownTimer = null;
@@ -1619,7 +1632,7 @@ function renderEntry(host, m, game, n, players, prefill = null) {
   if (!myActive) {
     host.classList.add('dock');
     host.appendChild(el('button', { class: 'primary', onclick: () => claimLock(m.id, n) },
-      ui.icon('plus'), 'Saisir la manche ' + n));
+      ui.icon('plus'), T('Saisir la manche {0}', n)));
     return;
   }
 
@@ -1633,9 +1646,9 @@ function renderEntry(host, m, game, n, players, prefill = null) {
   } });
   const cancel = () => { releaseLock(m.id, n); fx.enterScreen($('#screen'), 'left'); render(); window.scrollTo(0, 0); };
   host.append(el('div', { class: 'section-title' },
-    el('h2', {}, (prefill ? 'Corriger la manche ' : 'Manche ') + n),
-    el('button', { onclick: cancel }, 'Annuler')),
-    el('p', {}, game.name + ' · Dans l’ordre de la table'), form);
+    el('h2', {}, prefill ? T('Corriger la manche {0}', n) : T('Manche {0}', n)),
+    el('button', { onclick: cancel }, T('Annuler'))),
+    el('p', {}, T('{0} · Dans l’ordre de la table', game.name)), form);
   const inputs = [], avatars = [];
   // Les visages réagissent dès que deux scores sont comparables.
   const react = () => {
@@ -1681,11 +1694,11 @@ function renderEntry(host, m, game, n, players, prefill = null) {
       input.classList.remove('warn-empty');
       warning.hidden = true;
       const score = parseScore(input.value);
-      preview.textContent = base + (Number.isFinite(score) ? ' → ' + Number((base + score).toFixed(8)) : '') + ' pts';
+      preview.textContent = T('{0} pts', base + (Number.isFinite(score) ? ' → ' + Number((base + score).toFixed(8)) : ''));
       if (inputs.length === m.playerIds.length) react();
     };
     const sign = el('button', {
-      type: 'button', class: 'sign-toggle', 'aria-label': 'Inverser le signe de ' + label,
+      type: 'button', class: 'sign-toggle', 'aria-label': T('Inverser le signe de {0}', label),
       onclick: () => {
         input.value = input.value.startsWith('-') ? input.value.slice(1) : '-' + input.value;
         input.oninput();
@@ -1697,7 +1710,7 @@ function renderEntry(host, m, game, n, players, prefill = null) {
       el('label', { for: input.id }, label, preview), sign, input));
   }
   form.append(warning, el('div', { class: 'form-actions' },
-    el('button', { id: 'submit-round', type: 'submit', class: 'primary' }, ui.icon('check'), 'Valider la manche')));
+    el('button', { id: 'submit-round', type: 'submit', class: 'primary' }, ui.icon('check'), T('Valider la manche'))));
   inputs.forEach(input => input.oninput());
   if (!window.navigator.standalone) setTimeout(() => {
     if (!host.contains(document.activeElement)) inputs[0]?.focus({ preventScroll: true });
@@ -1713,7 +1726,7 @@ function submitRound(matchId, n, host, allowBlanks = false) {
   if (!mayEdit()) return;
   const lock = state.db.locks?.[matchId]?.[n];
   if (!lock || lock.deviceId !== DEVICE_ID || new Date(lock.expiresAt).getTime() <= Date.now()) {
-    tell({ title: 'La saisie a expiré', text: 'Reprends la saisie de la manche ' + n + '.' });
+    tell({ title: T('La saisie a expiré'), text: T('Reprends la saisie de la manche {0}.', n) });
     render();
     return;
   }
@@ -1730,15 +1743,15 @@ function submitRound(matchId, n, host, allowBlanks = false) {
   if (blanks.length && !invalid.length && blanks.length < inputs.length) {
     const warning = host.querySelector('.entry-warn');
     warning.hidden = false;
-    warning.replaceChildren('Un champ vide ne compte pas comme un zéro. ',
+    warning.replaceChildren(T('Un champ vide ne compte pas comme un zéro.') + ' ',
       el('button', { type: 'button', onclick: async () => {
         const missing = [...host.querySelectorAll('input[data-pid]')].filter(input => !input.value.trim())
           .map(input => state.db.players.find(p => p.id === input.dataset.pid)?.name || '?');
-        if (!await ask({ title: 'Enregistrer quand même ?', text: 'Il manque le score de ' + listNames(missing) + '.', action: 'Enregistrer' })) return;
+        if (!await ask({ title: T('Enregistrer quand même ?'), text: T('Il manque le score de {0}.', listNames(missing)), action: T('Enregistrer') })) return;
         // Une synchronisation a pu reconstruire le formulaire ; render() y a recopié le brouillon.
         const form = $('.entering #m-entry');
         if (form?.dataset.round === String(n) && state.currentMatchId === matchId) submitRound(matchId, n, form, true);
-      } }, 'Ignorer les cases vides'));
+      } }, T('Ignorer les cases vides')));
     if (!allowBlanks) {
       blanks.forEach(input => { input.classList.add('warn-empty'); fx.shake(input); });
       haptic('error');
@@ -1748,7 +1761,7 @@ function submitRound(matchId, n, host, allowBlanks = false) {
   } else invalid.push(...blanks);
   if (invalid.length) {
     const warning = host.querySelector('.entry-warn');
-    warning.textContent = 'Indique un score pour chacun, même si c’est 0.';
+    warning.textContent = T('Indique un score pour chacun, même si c’est 0.');
     warning.hidden = false;
     invalid.forEach(fx.shake);
     haptic('error');
@@ -1825,11 +1838,11 @@ async function confirmEnd(matchId) {
   const points = stats.totalsOfMatch(m)[winners[0]?.id];
   const names = listNames(winners.map(p => p?.name || '?'));
   if (!await ask({
-    title: 'Terminer la partie ?',
-    text: !winners.length ? 'Le classement sera enregistré.' :
-      names + (winners.length > 1 ? ' finissent à égalité avec ' : ' l’emporte avec ') + points + ' pts.',
+    title: T('Terminer la partie ?'),
+    text: !winners.length ? T('Le classement sera enregistré.') :
+      winners.length > 1 ? T('{0} finissent à égalité avec {1} pts.', names, points) : T('{0} l’emporte avec {1} pts.', names, points),
     picture: winners.length ? el('span', { class: 'faces' }, ...winners.slice(0, 4).map(p => portrait(p, { size: 60, mood: 'happy', crowned: true }))) : null,
-    action: 'Terminer', cancel: 'Continuer',
+    action: T('Terminer'), cancel: T('Continuer'),
   })) return;
   const now = read();
   if (now.m?.status === 'ongoing' && now.game && now.m.rounds.length) endMatch(now.m, now.game);
@@ -1855,12 +1868,12 @@ function renderPlayers(screen) {
   const list = v.querySelector('#players-list');
   if (!state.db.players.length) {
     list.appendChild(el('div', { class: 'card', style: 'text-align:center; padding:16px; color:var(--muted);' },
-      el('p', { style: 'margin:0;' }, '👥 Aucun joueur encore. Saisis les prénoms de la famille ci-dessous !')
+      el('p', { style: 'margin:0;' }, T('👥 Aucun joueur encore. Saisis les prénoms de la famille ci-dessous !'))
     ));
   }
   for (const p of state.db.players) {
     const row = el('div', { class: 'row' });
-    const cycle = el('button', { class: 'avatar', title: 'Changer l’avatar de ' + p.name,
+    const cycle = el('button', { class: 'avatar', title: T('Changer l’avatar de {0}', p.name),
       onclick: () => {
         if (!mayEdit()) return;
         p.avatar = ((p.avatar ?? state.db.players.indexOf(p)) + 1) % ui.LOOKS;
@@ -1871,28 +1884,28 @@ function renderPlayers(screen) {
     row.append(cycle, el('span', { class: 'nm' }, p.name));
     row.appendChild(el('button', {
       class: 'edits', onclick: async () => {
-        const name = (await askText({ title: 'Renommer ' + p.name, label: 'Nouveau nom', value: p.name,
-          picture: face(p, 60), action: 'Enregistrer' }))?.trim();
+        const name = (await askText({ title: T('Renommer {0}', p.name), label: T('Nouveau nom'), value: p.name,
+          picture: face(p, 60), action: T('Enregistrer') }))?.trim();
         const current = state.db.players.find(x => x.id === p.id);
         if (!name || !current || name === current.name || !mayEdit()) return;
         current.name = name;
         scheduleSave(); render();
       }
-    }, 'Renommer'));
+    }, T('Renommer')));
     // Allow delete only if never played
     const isUsed = () => state.db.matches.some(m => m.playerIds.includes(p.id)) || trashEntries().some(r => r.match.playerIds.includes(p.id));
     if (!isUsed()) {
       row.appendChild(el('button', {
         class: 'danger edits',
         onclick: async () => {
-          if (!await ask({ title: 'Supprimer ' + p.name + ' ?', text: 'Ce joueur n’a encore participé à aucune partie.',
-            picture: face(p, 60, 'sad'), action: 'Supprimer', danger: true })) return;
+          if (!await ask({ title: T('Supprimer {0} ?', p.name), text: T('Ce joueur n’a encore participé à aucune partie.'),
+            picture: face(p, 60, 'sad'), action: T('Supprimer'), danger: true })) return;
           if (isUsed()) { render(); return; }
           if (!mayEdit()) return;
           state.db.players = state.db.players.filter(x => x.id !== p.id);
           scheduleSave(); render();
         }
-      }, 'Supprimer'));
+      }, T('Supprimer')));
     }
     list.appendChild(row);
   }
@@ -1918,9 +1931,9 @@ function gameFormElement(initial, onSave, onCancel) {
   const wrap = el('div', { class: 'game-form' });
 
   // Name
-  const nameInp = el('input', { type: 'text', value: defaults.name, placeholder: 'Ex. Skyjo' });
+  const nameInp = el('input', { type: 'text', value: defaults.name, placeholder: T('Ex. Skyjo') });
   wrap.appendChild(el('div', { class: 'form-row' },
-    el('label', {}, 'Nom du jeu', nameInp)
+    el('label', {}, T('Nom du jeu'), nameInp)
   ));
 
   // Score direction — radio chips
@@ -1934,16 +1947,16 @@ function gameFormElement(initial, onSave, onCancel) {
     if (defaults.scoreDir === val) c.classList.add('on');
     return c;
   };
-  dirGroup.appendChild(mkDirChip('low', '⬇ Bas gagne'));
-  dirGroup.appendChild(mkDirChip('high', '⬆ Haut gagne'));
+  dirGroup.appendChild(mkDirChip('low', T('⬇ Bas gagne')));
+  dirGroup.appendChild(mkDirChip('high', T('⬆ Haut gagne')));
   dirGroup.dataset.value = defaults.scoreDir;
   wrap.appendChild(el('div', { class: 'form-row' },
-    el('label', {}, 'Sens du score', dirGroup)
+    el('label', {}, T('Sens du score'), dirGroup)
   ));
 
   // End-type — chips
   const endTypeGroup = el('div', { class: 'chip-grid' });
-  const endLabels = { threshold: '🎯 Seuil', rounds: '🔁 Nb de manches', manual: '✋ Manuel' };
+  const endLabels = { threshold: T('🎯 Seuil'), rounds: T('🔁 Nb de manches'), manual: T('✋ Manuel') };
   const mkEndChip = (val, txt) => {
     const c = el('button', { class: 'chip', onclick: () => {
       [...endTypeGroup.children].forEach(x => x.classList.remove('on'));
@@ -1957,7 +1970,7 @@ function gameFormElement(initial, onSave, onCancel) {
   for (const [k, v] of Object.entries(endLabels)) endTypeGroup.appendChild(mkEndChip(k, v));
   endTypeGroup.dataset.value = defaults.end.type;
   wrap.appendChild(el('div', { class: 'form-row' },
-    el('label', {}, 'Fin de partie', endTypeGroup)
+    el('label', {}, T('Fin de partie'), endTypeGroup)
   ));
 
   // Value field (depends on end type)
@@ -1974,7 +1987,7 @@ function gameFormElement(initial, onSave, onCancel) {
       valWrap.style.display = 'none';
     } else {
       valWrap.style.display = '';
-      valLab.appendChild(document.createTextNode(t === 'threshold' ? 'Seuil (un joueur l\'atteint = fin)' : 'Nombre de manches'));
+      valLab.appendChild(document.createTextNode(t === 'threshold' ? T('Seuil (un joueur l\'atteint = fin)') : T('Nombre de manches')));
       valLab.appendChild(valInp);
     }
   }
@@ -1986,21 +1999,21 @@ function gameFormElement(initial, onSave, onCancel) {
   function showErr(msg) { errMsg.textContent = msg; errMsg.style.display = ''; }
 
   const actions = el('div', { class: 'form-actions' });
-  actions.appendChild(el('button', { onclick: () => onCancel && onCancel() }, 'Annuler'));
+  actions.appendChild(el('button', { onclick: () => onCancel && onCancel() }, T('Annuler')));
   actions.appendChild(el('button', { class: 'primary', onclick: () => {
     errMsg.style.display = 'none';
     const name = nameInp.value.trim();
-    if (!name) return showErr('Nom requis.');
+    if (!name) return showErr(T('Nom requis.'));
     const scoreDir = dirGroup.dataset.value;
     const tp = endTypeGroup.dataset.value;
     const end = { type: tp };
     if (tp !== 'manual') {
       const n = parseInt(valInp.value);
-      if (!isFinite(n) || n <= 0) return showErr('Valeur de fin de partie invalide.');
+      if (!isFinite(n) || n <= 0) return showErr(T('Valeur de fin de partie invalide.'));
       end.value = n;
     }
     onSave({ name, scoreDir, end });
-  }}, 'Enregistrer'));
+  }}, T('Enregistrer')));
   wrap.appendChild(actions);
 
   return wrap;
@@ -2009,7 +2022,7 @@ function gameFormElement(initial, onSave, onCancel) {
 function renderGames(screen) {
   const card = el('section', { class: 'games card' });
   screen.appendChild(card);
-  card.appendChild(el('h2', {}, 'Jeux'));
+  card.appendChild(el('h2', {}, T('Jeux')));
 
   // Editing state per render (resets between full renders)
   let editingId = renderGames._editingId || null;
@@ -2018,7 +2031,7 @@ function renderGames(screen) {
     if (editingId === g.id) {
       // Inline edit form
       const editCard = el('div', { class: 'card', style: 'background:var(--bg);' });
-      editCard.appendChild(el('h3', {}, 'Modifier ' + g.name));
+      editCard.appendChild(el('h3', {}, T('Modifier {0}', g.name)));
       editCard.appendChild(gameFormElement(g,
         ({ name, scoreDir, end }) => {
           if (!mayEdit()) return;
@@ -2031,25 +2044,25 @@ function renderGames(screen) {
       card.appendChild(editCard);
       continue;
     }
-    const desc = g.end.type === 'threshold' ? `seuil ${g.end.value}` :
-                 g.end.type === 'rounds'    ? `${g.end.value} manches` : 'manuel';
+    const desc = g.end.type === 'threshold' ? T('seuil {0}', g.end.value) :
+                 g.end.type === 'rounds'    ? T('{0} manches', g.end.value) : T('manuel');
     const usedCount = state.db.matches.filter(m => m.gameId === g.id).length;
     const isUsed = () => state.db.matches.some(m => m.gameId === g.id) || trashEntries().some(r => r.match.gameId === g.id);
     const row = el('div', { class: 'row' });
     row.append(ui.gameTile(state.db.games.indexOf(g)));
     row.appendChild(el('div', { class: 'nm' },
       el('div', {}, g.name),
-      el('small', {}, `${g.scoreDir === 'low' ? 'bas gagne' : 'haut gagne'} · ${desc} · ${usedCount} partie(s)`)
+      el('small', {}, `${g.scoreDir === 'low' ? T('bas gagne') : T('haut gagne')} · ${desc} · ${T('{0} partie(s)', usedCount)}`)
     ));
     row.appendChild(el('button', {
       class: 'edits', onclick: () => { renderGames._editingId = g.id; render(); }
-    }, 'Modifier'));
+    }, T('Modifier')));
     if (!isUsed()) {
       row.appendChild(el('button', {
-        class: 'danger edits', title: 'Supprimer ce jeu',
+        class: 'danger edits', title: T('Supprimer ce jeu'),
         onclick: async () => {
-          if (!await ask({ title: 'Supprimer ' + g.name + ' ?', text: 'Aucune partie n’utilise ce jeu.',
-            picture: ui.gameTile(state.db.games.findIndex(x => x.id === g.id)), action: 'Supprimer', danger: true })) return;
+          if (!await ask({ title: T('Supprimer {0} ?', g.name), text: T('Aucune partie n’utilise ce jeu.'),
+            picture: ui.gameTile(state.db.games.findIndex(x => x.id === g.id)), action: T('Supprimer'), danger: true })) return;
           if (isUsed()) { render(); return; }
           if (!mayEdit()) return;
           state.db.games = state.db.games.filter(x => x.id !== g.id);
@@ -2064,7 +2077,7 @@ function renderGames(screen) {
   card.appendChild(el('hr'));
   if (renderGames._adding) {
     const addCard = el('div', { class: 'card', style: 'background:var(--bg);' });
-    addCard.appendChild(el('h3', {}, 'Nouveau jeu'));
+    addCard.appendChild(el('h3', {}, T('Nouveau jeu')));
     addCard.appendChild(gameFormElement(null,
       ({ name, scoreDir, end }) => {
         if (!mayEdit()) return;
@@ -2082,7 +2095,7 @@ function renderGames(screen) {
     card.appendChild(el('button', {
       class: 'primary big edits',
       onclick: () => { renderGames._adding = true; render(); }
-    }, '+ Ajouter un jeu'));
+    }, T('+ Ajouter un jeu')));
   }
 }
 
@@ -2104,14 +2117,14 @@ function renderStats(screen) {
 
 function playerRanking(rows, players) {
   const columns = [
-    ['name', 'Joueur'], ['played', 'Parties'], ['wins', 'Victoires'],
-    ['winRate', 'Taux'], ['avg', 'Moy.'], ['best', 'Meilleur'], ['worst', 'Pire'],
+    ['name', T('Joueur')], ['played', T('Parties')], ['wins', T('Victoires')],
+    ['winRate', T('Taux')], ['avg', T('Moy.')], ['best', T('Meilleur')], ['worst', T('Pire')],
   ];
   const head = el('tr');
   const body = el('tbody');
   const sort = state.rankingSort;
   const name = r => players[r.pid]?.name || '?';
-  const collator = new Intl.Collator('fr', { sensitivity: 'base', numeric: true });
+  const collator = new Intl.Collator(lang, { sensitivity: 'base', numeric: true });
 
   function refresh() {
     const { key, direction } = sort;
@@ -2142,7 +2155,7 @@ function playerRanking(rows, players) {
 
   for (const [key, label] of columns) {
     const button = el('button', {
-      type: 'button', title: 'Trier par ' + label,
+      type: 'button', title: T('Trier par {0}', label),
       onclick: () => {
         sort.direction = sort.key === key ? -sort.direction : (key === 'name' ? 1 : -1);
         sort.key = key;
@@ -2152,7 +2165,7 @@ function playerRanking(rows, players) {
     head.append(el('th', { scope: 'col' }, button));
   }
   refresh();
-  return el('table', { class: 'stat ranking', 'aria-label': 'Classement des joueurs' }, el('thead', {}, head), body);
+  return el('table', { class: 'stat ranking', 'aria-label': T('Classement des joueurs') }, el('thead', {}, head), body);
 }
 
 function drawStats(host, filt) {
@@ -2163,7 +2176,7 @@ function drawStats(host, filt) {
   const matches = stats.filteredMatches(state.db, filt);
 
   if (!matches.length) {
-    host.appendChild(el('div', { class: 'card' }, 'Aucune partie sur cette période.'));
+    host.appendChild(el('div', { class: 'card' }, T('Aucune partie sur cette période.')));
     return;
   }
 
@@ -2171,7 +2184,7 @@ function drawStats(host, filt) {
   const totalMatches = matches.length;
   const totalRounds = matches.reduce((s, m) => s + m.rounds.length, 0);
   const kpiCard = el('div', { class: 'kpis' },
-    ...[[totalMatches, 'Parties'], [totalRounds, 'Manches'], [Object.keys(kpis).length, 'Joueurs actifs']].map(([value, label]) => {
+    ...[[totalMatches, T('Parties')], [totalRounds, T('Manches')], [Object.keys(kpis).length, T('Joueurs actifs')]].map(([value, label]) => {
       const number = el('div', { class: 'v' }, String(value));
       // Après l’insertion : le compteur s’arrête si son élément n’est pas dans la page.
       queueMicrotask(() => fx.count(number, 0, value, { duration: 800 }));
@@ -2184,25 +2197,25 @@ function drawStats(host, filt) {
   const rows = Object.entries(kpis).map(([pid, s]) => ({ pid, ...s }));
   const leaders = rows.filter(r => r.wins).sort((a,b) => b.wins - a.wins || b.winRate - a.winRate);
   if (leaders.length) {
-    const podium = el('div', { class: 'podium card' }, el('h3', {}, 'Victoires'));
+    const podium = el('div', { class: 'podium card' }, el('h3', {}, T('Victoires')));
     const same = (x, y) => x.wins === y.wins && x.winRate === y.winRate;
     const stage = podiumStage(leaders.slice(0, 3).map((r, i, list) => ({
-      pid: r.pid, value: r.wins + (r.wins > 1 ? ' victoires' : ' victoire'), rank: list.findIndex(x => same(x, r)) + 1,
+      pid: r.pid, value: r.wins + ' ' + (r.wins > 1 ? T('victoires') : T('victoire')), rank: list.findIndex(x => same(x, r)) + 1,
     })), players);
     stage.classList.add('rise');
     podium.append(stage);
     host.append(podium);
   }
   rows.sort((a, b) => b.winRate - a.winRate || b.wins - a.wins);
-  host.appendChild(el('div', { class: 'card' }, el('h3', {}, 'Classement'), playerRanking(rows, players)));
+  host.appendChild(el('div', { class: 'card' }, el('h3', {}, T('Classement')), playerRanking(rows, players)));
 
   // Podium per game (only if no game filter)
   if (!filt.gameId) {
-    const perGame = el('details', { class: 'card trend' }, el('summary', {}, 'Podiums par jeu'));
+    const perGame = el('details', { class: 'card trend' }, el('summary', {}, T('Podiums par jeu')));
     for (const g of state.db.games) {
       const pod = stats.podium(state.db, g.id, filt.periodDays);
       if (!pod.length) continue;
-      const txt = pod.map((x, i) => `${i + 1}. ${players[x.pid]?.name || '?'} (${x.wins}V/${x.played}P)`).join(' · ');
+      const txt = pod.map((x, i) => `${i + 1}. ${players[x.pid]?.name || '?'} (${T('{0}V/{1}P', x.wins, x.played)})`).join(' · ');
       perGame.append(el('h3', {}, g.name), el('div', {}, txt));
     }
     host.append(perGame);
@@ -2230,8 +2243,8 @@ function drawStats(host, filt) {
     }
     hh.appendChild(hb);
     host.appendChild(el('div', { class: 'card h2h-grid' },
-      el('h3', {}, 'Face-à-face (V-N-D)'),
-      el('small', {}, 'Lecture: ligne vs colonne. V=victoires, N=nuls, D=défaites.'),
+      el('h3', {}, T('Face-à-face (V-N-D)')),
+      el('small', {}, T('Lecture: ligne vs colonne. V=victoires, N=nuls, D=défaites.')),
       hh
     ));
   }
@@ -2240,7 +2253,7 @@ function drawStats(host, filt) {
   const top = rows.slice(0, 3);
   if (top.length) {
     const subtitle = el('small', { style: 'display:block; margin-bottom:12px; color:var(--muted);' },
-      'Victoires / parties jouées depuis le début de la période sélectionnée. Une valeur par jour de jeu.');
+      T('Victoires / parties jouées depuis le début de la période sélectionnée. Une valeur par jour de jeu.'));
     const series = top.map(r => {
       let wins = 0, played = 0;
       const days = new Map();
@@ -2254,19 +2267,19 @@ function drawStats(host, filt) {
       }
       return { name: players[r.pid]?.name || '?', ink: inkOf(players[r.pid]), points: [...days.values()].sort((a,b) => a.date-b.date) };
     });
-    host.appendChild(el('div', { class: 'card' }, el('h3', {}, 'Évolution du taux de victoire (top 3)'), subtitle, drawEvoSvg(series)));
+    host.appendChild(el('div', { class: 'card' }, el('h3', {}, T('Évolution du taux de victoire (top 3)')), subtitle, drawEvoSvg(series)));
   }
 }
 
 function drawEvoSvg(series) {
   const COLORS = ui.distinctInks(series.map(s => s.ink));
-  const W = 340, H = 230, L = 42, R = 12, T = 14, B = 32;
+  const W = 340, H = 230, L = 42, R = 12, TOP = 14, B = 32;
   const allPts = series.flatMap(s => s.points);
-  if (!allPts.length) return el('div', {}, 'Pas de données.');
+  if (!allPts.length) return el('div', {}, T('Pas de données.'));
   const tMin = Math.min(...allPts.map(p => p.date));
   const tMax = Math.max(...allPts.map(p => p.date));
   const x = t => tMax === tMin ? (L + W - R) / 2 : L + (t-tMin)/(tMax-tMin)*(W-L-R);
-  const y = v => H-B-v/100*(H-T-B);
+  const y = v => H-B-v/100*(H-TOP-B);
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 '+W+' '+H);
   svg.setAttribute('class', 'evo');
@@ -2274,7 +2287,7 @@ function drawEvoSvg(series) {
   svg.style.height = 'auto';
   svg.style.display = 'block';
   svg.setAttribute('role','img');
-  svg.setAttribute('aria-label','Évolution du taux de victoire, de 0 à 100 %');
+  svg.setAttribute('aria-label',T('Évolution du taux de victoire, de 0 à 100 %'));
   function node(tag, attrs, label) {
     const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
     for (const [key,val] of Object.entries(attrs)) n.setAttribute(key,val);
@@ -2286,7 +2299,7 @@ function drawEvoSvg(series) {
     svg.appendChild(node('text',{x:L-5,y:y(v)+4,'text-anchor':'end'},v+'%'));
   }
   const ticks = tMin===tMax ? [tMin] : [tMin,tMax];
-  ticks.forEach((t,i) => svg.appendChild(node('text',{x:x(t),y:H-10,'text-anchor':ticks.length===1?'middle':i===0?'start':'end'},new Date(t).toLocaleDateString('fr-FR'))));
+  ticks.forEach((t,i) => svg.appendChild(node('text',{x:x(t),y:H-10,'text-anchor':ticks.length===1?'middle':i===0?'start':'end'},new Date(t).toLocaleDateString(locale))));
   const legend = el('div',{style:'display:flex; flex-wrap:wrap; gap:8px 14px; font-size:13px; margin-top:8px;'});
   series.forEach((s,i) => {
     if (!s.points.length) return;
@@ -2320,11 +2333,11 @@ function renderHistory(screen) {
   const content = v.querySelector('#history-content');
 
   const MODES = [
-    { id: 'list', label: 'Parties' },
-    { id: 'tour-records', label: 'Records par manche' },
-    { id: 'match-records', label: 'Records de partie' },
-    { id: 'extremes', label: 'Serrées / Longues' },
-    { id: 'trash', label: 'Corbeille (' + trashEntries().length + ')' },
+    { id: 'list', label: T('Parties') },
+    { id: 'tour-records', label: T('Records par manche') },
+    { id: 'match-records', label: T('Records de partie') },
+    { id: 'extremes', label: T('Serrées / Longues') },
+    { id: 'trash', label: T('Corbeille ({0})', trashEntries().length) },
   ];
   let currentMode = renderHistory._mode || 'list';
   const modeChips = {};
@@ -2367,7 +2380,7 @@ function renderHistory(screen) {
 function trashMatchDetails(m, players) {
   const totals = stats.totalsOfMatch(m);
   const table = el('table');
-  table.appendChild(el('thead', {}, el('tr', {}, el('th', {}, 'Manche'),
+  table.appendChild(el('thead', {}, el('tr', {}, el('th', {}, T('Manche')),
     ...m.playerIds.map(pid => el('th', {}, players[pid]?.name || '?')))));
   const body = el('tbody');
   const running = Object.fromEntries(m.playerIds.map(pid => [pid, 0]));
@@ -2379,7 +2392,7 @@ function trashMatchDetails(m, players) {
       return el('td', {}, String(sc) + ' (' + running[pid] + ')');
     })));
   }
-  body.appendChild(el('tr', {}, el('td', {}, el('strong', {}, 'Total')),
+  body.appendChild(el('tr', {}, el('td', {}, el('strong', {}, T('Total'))),
     ...m.playerIds.map(pid => el('td', {}, el('strong', {}, String(totals[pid] ?? 0))))));
   table.appendChild(body);
   return el('div', { class: 'rounds', style: 'margin:10px 0; max-width:100%;' }, table);
@@ -2388,9 +2401,9 @@ function trashMatchDetails(m, players) {
 function renderTrash(host, games, players) {
   const entries = trashEntries().sort((a,b) => b.at.localeCompare(a.at));
   host.appendChild(el('div', { class: 'card' },
-    el('h3', {}, 'Corbeille'),
-    el('p', {}, 'Les parties sont conservées 30 jours après leur suppression. La purge se fait automatiquement lors de la connexion.')));
-  if (!entries.length) host.appendChild(el('div', { class: 'card' }, 'La corbeille est vide.'));
+    el('h3', {}, T('Corbeille')),
+    el('p', {}, T('Les parties sont conservées 30 jours après leur suppression. La purge se fait automatiquement lors de la connexion.'))));
+  if (!entries.length) host.appendChild(el('div', { class: 'card' }, T('La corbeille est vide.')));
   for (const r of entries) {
     const m = r.match;
     const days = Math.max(1, Math.ceil((Date.parse(r.at) + TRASH_TTL_MS - Date.now()) / 86400000));
@@ -2398,19 +2411,19 @@ function renderTrash(host, games, players) {
     card.style.cursor = 'default';
     card.style.marginBottom = '12px';
     card.appendChild(el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;' },
-      el('strong', { style: 'color:var(--accent);' }, m.rounds.length + ' manche(s)'),
-      el('small', {}, 'Partie du ' + fmtDate(m.endedAt || m.startedAt)),
-      el('small', {}, m.status === 'finished' ? 'Terminée' : 'En cours')));
+      el('strong', { style: 'color:var(--accent);' }, T('{0} manche(s)', m.rounds.length)),
+      el('small', {}, T('Partie du {0}', fmtDate(m.endedAt || m.startedAt))),
+      el('small', {}, m.status === 'finished' ? T('Terminée') : T('En cours'))));
     card.appendChild(trashMatchDetails(m, players));
     card.appendChild(el('div', { style: 'background:var(--card-2);padding:10px;border-radius:8px;' },
-      el('strong', { style: 'color:var(--warn);' }, days + ' jour(s) avant la purge'),
-      el('div', {}, el('small', {}, 'Supprimée le ' + fmtDate(r.at))),
+      el('strong', { style: 'color:var(--warn);' }, T('{0} jour(s) avant la purge', days)),
+      el('div', {}, el('small', {}, T('Supprimée le {0}', fmtDate(r.at)))),
       el('progress', { max:30, value:days, style:'width:100%;accent-color:var(--accent);' })));
     card.appendChild(el('div', { class: 'form-actions edits' }, el('button', { class: 'primary', onclick: async () => {
-      if (await ask({ title: 'Restaurer cette partie ?', text: 'Elle retrouvera sa place dans tes parties et dans le palmarès.',
-        picture: ui.gameTile(state.db.games.findIndex(g => g.id === m.gameId)), action: 'Restaurer' })) restoreMatch(m.id);
-    } }, 'Restaurer'),
-    el('button', { class: 'danger', onclick: () => purgeMatch(m.id) }, 'Supprimer définitivement')));
+      if (await ask({ title: T('Restaurer cette partie ?'), text: T('Elle retrouvera sa place dans tes parties et dans le palmarès.'),
+        picture: ui.gameTile(state.db.games.findIndex(g => g.id === m.gameId)), action: T('Restaurer') })) restoreMatch(m.id);
+    } }, T('Restaurer')),
+    el('button', { class: 'danger', onclick: () => purgeMatch(m.id) }, T('Supprimer définitivement'))));
     host.appendChild(card);
   }
 }
@@ -2418,7 +2431,7 @@ function renderTrash(host, games, players) {
 function renderHistoryList(host, arr, games, players) {
   const list = el('div', { class: 'cards' });
   arr.sort((a, b) => (b.endedAt || '').localeCompare(a.endedAt || ''));
-  if (!arr.length) list.appendChild(el('div', { style: 'color:var(--muted); padding:8px;' }, 'Aucune partie.'));
+  if (!arr.length) list.appendChild(el('div', { style: 'color:var(--muted); padding:8px;' }, T('Aucune partie.')));
   for (const m of arr) list.appendChild(matchCard(m, games, players));
   host.appendChild(list);
 }
@@ -2436,7 +2449,7 @@ function renderTourRecords(host, matches, games, players, filterPlayerId = null)
     }
   }
   if (!entries.length) {
-    host.appendChild(el('div', { class: 'card' }, 'Aucun score de manche disponible.'));
+    host.appendChild(el('div', { class: 'card' }, T('Aucun score de manche disponible.')));
     return;
   }
 
@@ -2447,15 +2460,15 @@ function renderTourRecords(host, matches, games, players, filterPlayerId = null)
   const multiGame = new Set(matches.map(m => m.gameId)).size > 1;
   if (multiGame) {
     host.appendChild(el('div', { class: 'card', style: 'font-size:13px; color:var(--muted);' },
-      'ℹ️ Filtrer par jeu rend la comparaison plus pertinente (scores hétérogènes entre jeux).'
+      T('ℹ️ Filtrer par jeu rend la comparaison plus pertinente (scores hétérogènes entre jeux).')
     ));
   }
 
   const mkTable = (rows, title) => {
     const t = el('table', { class: 'stat' });
     t.appendChild(el('thead', {}, el('tr', {},
-      el('th', {}, '#'), el('th', {}, 'Joueur'), el('th', {}, 'Score'),
-      el('th', {}, 'Manche'), el('th', {}, 'Jeu'), el('th', {}, 'Date')
+      el('th', {}, '#'), el('th', {}, T('Joueur')), el('th', {}, T('Score')),
+      el('th', {}, T('Manche')), el('th', {}, T('Jeu')), el('th', {}, T('Date'))
     )));
     const tb = el('tbody');
     rows.forEach((e, i) => {
@@ -2473,13 +2486,13 @@ function renderTourRecords(host, matches, games, players, filterPlayerId = null)
     return el('div', { class: 'card' }, el('h3', {}, title), t);
   };
 
-  host.appendChild(mkTable(highest, '🔝 10 scores les plus élevés par manche'));
-  host.appendChild(mkTable(lowest, '🔻 10 scores les plus faibles par manche'));
+  host.appendChild(mkTable(highest, T('🔝 10 scores les plus élevés par manche')));
+  host.appendChild(mkTable(lowest, T('🔻 10 scores les plus faibles par manche')));
 }
 
 function renderMatchRecords(host, matches, games, players, filterPlayerId = null) {
   if (!matches.length) {
-    host.appendChild(el('div', { class: 'card' }, 'Aucune partie terminée.'));
+    host.appendChild(el('div', { class: 'card' }, T('Aucune partie terminée.')));
     return;
   }
 
@@ -2500,7 +2513,7 @@ function renderMatchRecords(host, matches, games, players, filterPlayerId = null
     );
     const best5 = sorted.slice(0, 5);
     const worst5 = sorted.slice(-5).reverse();
-    const dir = game.scoreDir === 'low' ? '(bas gagne)' : '(haut gagne)';
+    const dir = game.scoreDir === 'low' ? T('(bas gagne)') : T('(haut gagne)');
 
     const mkRows = rows => rows.map((e, i) =>
       el('tr', { class: 'record-row', onclick: () => goto('match', { matchId: e.matchId }) },
@@ -2513,7 +2526,7 @@ function renderMatchRecords(host, matches, games, players, filterPlayerId = null
 
     const mkTable = (rows, title) => {
       const t = el('table', { class: 'stat' });
-      t.appendChild(el('thead', {}, el('tr', {}, el('th', {}, '#'), el('th', {}, 'Joueur'), el('th', {}, 'Total'), el('th', {}, 'Date'))));
+      t.appendChild(el('thead', {}, el('tr', {}, el('th', {}, '#'), el('th', {}, T('Joueur')), el('th', {}, T('Total')), el('th', {}, T('Date')))));
       const tb = el('tbody');
       mkRows(rows).forEach(r => tb.appendChild(r));
       t.appendChild(tb);
@@ -2522,15 +2535,15 @@ function renderMatchRecords(host, matches, games, players, filterPlayerId = null
 
     host.appendChild(el('div', { class: 'card' },
       el('h3', { style: 'margin-top:0;' }, `🎯 ${game.name} ${dir}`),
-      mkTable(best5, '🏆 Meilleurs totaux'),
-      mkTable(worst5, '📉 Pires totaux')
+      mkTable(best5, T('🏆 Meilleurs totaux')),
+      mkTable(worst5, T('📉 Pires totaux'))
     ));
   }
 }
 
 function renderExtremes(host, matches, games, players) {
   if (!matches.length) {
-    host.appendChild(el('div', { class: 'card' }, 'Aucune partie terminée.'));
+    host.appendChild(el('div', { class: 'card' }, T('Aucune partie terminée.')));
     return;
   }
 
@@ -2557,18 +2570,18 @@ function renderExtremes(host, matches, games, players) {
 
   const longRows = withRounds.map(({ m, rounds }) => {
     const c = matchCard(m, games, players, { deletable: false });
-    c.querySelector('.meta')?.insertAdjacentText('beforebegin', `${rounds} manches · `);
+    c.querySelector('.meta')?.insertAdjacentText('beforebegin', T('{0} manches', rounds) + ' · ');
     return c;
   });
 
   const tightRows = withGap.map(({ m, gap }) => {
     const c = matchCard(m, games, players, { deletable: false });
-    c.querySelector('.meta')?.insertAdjacentText('beforebegin', `Écart: ${gap} pts · `);
+    c.querySelector('.meta')?.insertAdjacentText('beforebegin', T('Écart: {0} pts', gap) + ' · ');
     return c;
   });
 
-  host.appendChild(mkCard('📏 Parties les plus longues (nb de manches)', longRows.length ? longRows : [el('div', {}, 'Aucune donnée.')]));
-  host.appendChild(mkCard('🤏 Parties les plus serrées (écart final)', tightRows.length ? tightRows : [el('div', {}, 'Aucune donnée.')]));
+  host.appendChild(mkCard(T('📏 Parties les plus longues (nb de manches)'), longRows.length ? longRows : [el('div', {}, T('Aucune donnée.'))]));
+  host.appendChild(mkCard(T('🤏 Parties les plus serrées (écart final)'), tightRows.length ? tightRows : [el('div', {}, T('Aucune donnée.'))]));
 }
 
 // ---------- Service Worker & release detection ----------
@@ -2598,18 +2611,18 @@ function showReleaseUpdate(version) {
   const button = el('button', { class: 'primary', style: 'min-height:32px;padding:4px 12px;font-size:13px;',
     onclick: async () => {
       if (state.currentScreen === 'match' || state.currentScreen === 'newMatch') {
-        showToast('Reviens à la liste des parties avant de mettre à jour.', 3000);
+        showToast(T('Reviens à la liste des parties avant de mettre à jour.'), 3000);
         return;
       }
       if (state.pendingSave || state.saving || saveTimer || state.saveQueued || document.querySelector('#syncbar')?.classList.contains('error')) {
-        showToast('Attends la fin de la synchronisation avant de mettre à jour.', 3000);
+        showToast(T('Attends la fin de la synchronisation avant de mettre à jour.'), 3000);
         return;
       }
       button.disabled = true;
-      button.textContent = 'Mise à jour…';
+      button.textContent = T('Mise à jour…');
       try { await serviceWorkerRegistration?.update(); } catch (_) {}
       if (state.pendingSave || state.saving || saveTimer || state.saveQueued || state.currentScreen === 'match' || state.currentScreen === 'newMatch' || document.querySelector('#syncbar')?.classList.contains('error')) {
-        button.disabled = false; button.textContent = 'Mettre à jour'; return;
+        button.disabled = false; button.textContent = T('Mettre à jour'); return;
       }
       try {
         if ('caches' in window) {
@@ -2618,14 +2631,14 @@ function showReleaseUpdate(version) {
         }
       } catch (error) { console.warn('Cache applicatif', error); }
       if (state.pendingSave || state.saving || saveTimer || state.saveQueued || state.currentScreen === 'match' || state.currentScreen === 'newMatch') {
-        button.disabled = false; button.textContent = 'Mettre à jour'; return;
+        button.disabled = false; button.textContent = T('Mettre à jour'); return;
       }
       const url = new URL('./index.html', location.href);
       url.searchParams.set('_scores_release', version + '-' + Date.now());
       location.replace(url.href);
     }
-  }, 'Mettre à jour');
-  notice.append(el('span', {}, 'Nouvelle version disponible : v' + version), button);
+  }, T('Mettre à jour'));
+  notice.append(el('span', {}, T('Nouvelle version disponible : v{0}', version)), button);
   document.getElementById('topbar')?.appendChild(notice);
 }
 

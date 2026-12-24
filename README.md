@@ -2,6 +2,13 @@
 
 Web app de scores de jeux de société, synchronisée via Google Drive. Stateless côté serveur — un seul fichier JSON dans ton Drive sert de base de données partagée.
 
+## Version 2.10.0
+
+- **Langues** : français, anglais, espagnol, allemand, italien et portugais du Brésil. L’app suit la langue de l’appareil, l’anglais si elle n’y est pas. Le choix se fait sur l’écran d’accueil ou dans les réglages.
+- Les noms de joueurs, de jeux et de bases ne sont jamais traduits.
+
+Dans le code, le texte français sert de clé : `T('Étape {0} sur {1}', 1, 3)`. Les traductions sont dans `lang/`. `node test_i18n.mjs` échoue s’il en manque une.
+
 ## Version 2.9.0
 
 - **Aide** : « Me montrer » lance un parcours qui va jusqu’au bout, au lieu de montrer un seul bouton. Il continue si on change d’écran, et s’arrête avec la croix.
