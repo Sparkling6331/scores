@@ -1,5 +1,5 @@
 // app.js — main controller for Scores Famille
-const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.11.0';
+const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.12.0';
 const { T, LANGS, lang, chosen, locale, setLang, translatePage } = await import('./i18n.js?v=' + encodeURIComponent(assetVersion));
 const [drive, stats, ui, fx, { createPanels }, { createGuide }] = await Promise.all([
   import('./drive.js?v=' + encodeURIComponent(assetVersion)),
@@ -11,7 +11,7 @@ const [drive, stats, ui, fx, { createPanels }, { createGuide }] = await Promise.
 ]);
 
 // Application release number (independent of the database revision).
-const APP_VERSION = '2.11.0';
+const APP_VERSION = '2.12.0';
 translatePage(document.body);
 if (lang !== 'fr') {
   document.querySelector('link[rel=manifest]').href = `manifest-${lang}.json`;
@@ -771,11 +771,11 @@ function portrait(p, { size, mood, crowned = false } = {}) {
 const inkOf = p => ui.playerInk(p, state.db.players.indexOf(p));
 
 // Marches 1, 2, 3 dans l’ordre du DOM ; le CSS place le premier au centre.
-function podiumStage(entries, players) {
+function podiumStage(entries, players, sizes = [62, 46]) {
   return el('ol', { class: 'stage' }, ...entries.map(({ pid, rank, value }, i) =>
     el('li', { class: 'step-' + rank, style: `--slot:${i}; order:${[2, 1, 3][i] ?? i + 1}` },
       el('div', { class: 'who' },
-        portrait(players[pid], { size: rank === 1 ? 62 : 46, mood: rank === 1 ? 'happy' : null, crowned: rank === 1 }),
+        portrait(players[pid], { size: sizes[rank === 1 ? 0 : 1], mood: rank === 1 ? 'happy' : null, crowned: rank === 1 }),
         el('strong', {}, players[pid]?.name || '?')),
       el('div', { class: 'block' }, el('b', {}, String(rank)), el('span', {}, value)))));
 }
@@ -2655,51 +2655,15 @@ function drawStats(host, filt) {
   rows.sort((a, b) => b.winRate - a.winRate || b.wins - a.wins);
   host.appendChild(el('div', { class: 'card' }, el('h3', {}, T('Classement')), playerRanking(rows, players, highlights.current)));
 
-  // Podium per game (only if no game filter)
   if (!filt.gameId) {
-    const perGame = el('details', { class: 'card trend' }, el('summary', {}, T('Podiums par jeu')));
-    for (const g of state.db.games) {
-      const pod = stats.podium(state.db, g.id, filt.periodDays);
-      if (!pod.length) continue;
-      const txt = pod.map((x, i) => `${i + 1}. ${players[x.pid]?.name || '?'} (${T('{0}V/{1}P', x.wins, x.played)})`).join(' · ');
-      perGame.append(el('h3', {}, g.name), el('div', {}, txt));
-    }
-    host.append(perGame);
+    const perGame = gamePodiums(filt, matches, players);
+    if (perGame) host.append(perGame);
   }
-
-  // Head-to-head matrix
-  const h2h = stats.headToHead(state.db, filt);
-  const pids = Object.keys(kpis);
-  if (pids.length >= 2) {
-    const hh = el('table', { class: 'stat' });
-    const hr = el('tr', {}, el('th', {}, ''));
-    for (const p of pids) hr.appendChild(el('th', {}, players[p]?.name || '?'));
-    hh.appendChild(el('thead', {}, hr));
-    const hb = el('tbody');
-    for (const a of pids) {
-      const tr = el('tr', {}, el('td', {}, players[a]?.name || '?'));
-      for (const b of pids) {
-        if (a === b) tr.appendChild(el('td', {}, '—'));
-        else {
-          const e = h2h[a]?.[b];
-          tr.appendChild(el('td', {}, e ? `${e.wins}-${e.ties}-${e.losses}` : '–'));
-        }
-      }
-      hb.appendChild(tr);
-    }
-    hh.appendChild(hb);
-    host.appendChild(el('div', { class: 'card h2h-grid' },
-      el('h3', {}, T('Face-à-face (V-N-D)')),
-      el('small', {}, T('Lecture: ligne vs colonne. V=victoires, N=nuls, D=défaites.')),
-      hh
-    ));
-  }
+  if (rows.length >= 2) host.append(duels(stats.headToHead(state.db, filt), rows, players));
 
   // Cumulative win rate for the top 3 players within the selected filters.
   const top = rows.slice(0, 3);
   if (top.length) {
-    const subtitle = el('small', { style: 'display:block; margin-bottom:12px; color:var(--muted);' },
-      T('Victoires / parties jouées depuis le début de la période sélectionnée. Une valeur par jour de jeu.'));
     const series = top.map(r => {
       let wins = 0, played = 0;
       const days = new Map();
@@ -2711,56 +2675,200 @@ function drawStats(host, filt) {
         if (p.won) wins++;
         days.set(day, { date: day, rate: 100 * wins / played, wins, played });
       }
-      return { name: players[r.pid]?.name || '?', ink: inkOf(players[r.pid]), points: [...days.values()].sort((a,b) => a.date-b.date) };
+      return { player: players[r.pid], name: players[r.pid]?.name || '?', ink: inkOf(players[r.pid]), points: [...days.values()].sort((a,b) => a.date-b.date) };
     });
-    host.appendChild(el('div', { class: 'card' }, el('h3', {}, T('Évolution du taux de victoire (top 3)')), subtitle, drawEvoSvg(series)));
+    const race = raceChart(series.filter(x => x.points.length));
+    if (race) host.append(race);
   }
 }
 
-function drawEvoSvg(series) {
-  const COLORS = ui.distinctInks(series.map(s => s.ink));
-  const W = 340, H = 230, L = 42, R = 12, TOP = 14, B = 32;
-  const allPts = series.flatMap(s => s.points);
-  if (!allPts.length) return el('div', {}, T('Pas de données.'));
-  const tMin = Math.min(...allPts.map(p => p.date));
-  const tMax = Math.max(...allPts.map(p => p.date));
-  const x = t => tMax === tMin ? (L + W - R) / 2 : L + (t-tMin)/(tMax-tMin)*(W-L-R);
-  const y = v => H-B-v/100*(H-TOP-B);
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 '+W+' '+H);
-  svg.setAttribute('class', 'evo');
-  svg.style.width = '100%';
-  svg.style.height = 'auto';
-  svg.style.display = 'block';
-  svg.setAttribute('role','img');
-  svg.setAttribute('aria-label',T('Évolution du taux de victoire, de 0 à 100 %'));
-  function node(tag, attrs, label) {
+// Joue l'animation d'un bloc quand il arrive à l'écran, une seule fois.
+// Sans animations, rien n'est jamais masqué : l'état final est l'état par défaut.
+function reveal(node, play) {
+  if (fx.calm() || !('IntersectionObserver' in window)) return node;
+  node.classList.add('reveal');
+  const seen = new IntersectionObserver(entries => {
+    if (!entries.some(e => e.isIntersecting)) return;
+    seen.disconnect();
+    node.classList.add('seen');
+    play?.();
+  }, { threshold: .3 });
+  seen.observe(node);
+  return node;
+}
+
+// Une carte par jeu, à faire défiler du doigt ; le jeu le plus joué d'abord.
+function gamePodiums(filt, matches, players) {
+  const played = new Map();
+  for (const m of matches) played.set(m.gameId, (played.get(m.gameId) || 0) + 1);
+  const cards = state.db.games
+    .map(g => ({ g, top: stats.podium(state.db, g.id, filt.periodDays).filter(x => x.wins) }))
+    .filter(x => x.top.length)
+    .sort((a, b) => played.get(b.g.id) - played.get(a.g.id))
+    .map(({ g, top }) => {
+      const stage = podiumStage(top.map((x, i) => ({
+        pid: x.pid, value: `🏆 ${x.wins}`,
+        rank: top.findIndex(y => y.wins === x.wins && y.rate === x.rate) + 1,
+      })), players, [46, 36]);
+      stage.classList.add('rise');
+      return reveal(el('li', { class: 'game-podium', style: `--tint:${ui.gameTint(g, state.db.games.indexOf(g))}` },
+        el('div', { class: 'game-podium-head' }, tileOf(g),
+          el('div', {}, el('strong', {}, g.name), el('small', {}, T('Parties : {0}', played.get(g.id))))),
+        stage));
+    });
+  if (!cards.length) return null;
+  return el('div', { class: 'game-podiums' }, el('h3', {}, T('Podiums par jeu')),
+    el('ul', { class: cards.length === 1 ? 'only' : '', tabindex: '0', 'aria-label': T('Podiums par jeu') }, ...cards));
+}
+
+// On choisit un joueur ; chaque adversaire tire la barre de son côté.
+function duels(h2h, rows, players) {
+  const name = pid => players[pid]?.name || '?';
+  const pids = rows.map(r => r.pid);
+  const inks = ui.distinctInks(pids.map(pid => inkOf(players[pid])));
+  const ink = pid => inks[pids.indexOf(pid)];
+  const list = el('ul', { class: 'duels' });
+  const show = me => {
+    for (const b of picker.children) b.setAttribute('aria-pressed', String(b.dataset.pid === me));
+    const foes = Object.entries(h2h[me] || {})
+      .map(([pid, e]) => ({ pid, ...e, share: (e.wins + e.ties / 2) / e.played }))
+      .sort((a, b) => b.share - a.share || b.played - a.played);
+    const often = foes.filter(f => f.played >= 3);
+    const prey = often[0]?.share > .5 ? often[0].pid : null;
+    const nemesis = often.at(-1)?.share < .5 ? often.at(-1).pid : null;
+    list.replaceChildren(...foes.map((f, i) => {
+      const badge = f.pid === prey ? T('Proie favorite') : f.pid === nemesis ? T('Bête noire') : null;
+      const mood = f.share > .5 ? 'sad' : f.share < .5 ? 'happy' : null;
+      return el('li', { style: `--i:${i}; --me:${ink(me)}; --foe:${ink(f.pid)}` },
+        face(players[f.pid], 42, mood),
+        el('div', { class: 'duel' },
+          el('div', { class: 'duel-name' }, el('strong', {}, name(f.pid)),
+            badge ? el('span', { class: f.pid === prey ? 'badge good' : 'badge bad' }, badge) : null),
+          el('div', { class: 'duel-line' },
+            el('b', {}, String(f.wins)),
+            el('span', { class: 'tug', role: 'img', 'aria-label': T('{0} {1}, {2} {3}, égalités {4}', name(me), f.wins, name(f.pid), f.losses, f.ties) },
+              f.wins ? el('i', { class: 'mine', style: `flex-grow:${f.wins}` }) : null,
+              f.ties ? el('i', { class: 'tie', style: `flex-grow:${f.ties}` }) : null,
+              f.losses ? el('i', { class: 'theirs', style: `flex-grow:${f.losses}` }) : null),
+            el('b', {}, String(f.losses)))));
+    }));
+    if (!foes.length) list.append(el('li', {}, T('Aucun duel sur cette période.')));
+  };
+  const picker = el('div', { class: 'duel-picker', role: 'group', 'aria-label': T('Joueur') }, ...pids.map(pid => {
+    const b = el('button', { type: 'button', style: `--ink:${ink(pid)}`, onclick: () => {
+      show(pid); fx.hop(b.querySelector('.face')); fx.sfx('tap');
+    } }, face(players[pid], 44), el('span', {}, name(pid)));
+    b.dataset.pid = pid;
+    return b;
+  }));
+  show(pids[0]);
+  return reveal(el('div', { class: 'card duels-card' }, el('h3', {}, T('Face-à-face')),
+    el('small', {}, T('Choisis un joueur : qui finit devant l’autre, partie après partie ?')), picker, list));
+}
+
+// Taux de victoire cumulé : les visages parcourent leur courbe, puis on remonte le temps du doigt.
+function raceChart(series) {
+  if (!series.length) return null;
+  const colors = ui.distinctInks(series.map(s => s.ink));
+  const W = 340, H = 236, L = 34, R = 20, TOP = 18, B = 30, FACE = 26;
+  const dates = [...new Set(series.flatMap(s => s.points.map(p => p.date)))].sort((a, b) => a - b);
+  const [first, last] = [dates[0], dates.at(-1)];
+  const x = t => first === last ? (L + W - R) / 2 : L + (t - first) / (last - first) * (W - L - R);
+  const y = v => H - B - v / 100 * (H - TOP - B);
+  const node = (tag, attrs, text) => {
     const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
-    for (const [key,val] of Object.entries(attrs)) n.setAttribute(key,val);
-    if (label != null) n.textContent = label;
+    for (const [key, value] of Object.entries(attrs)) n.setAttribute(key, value);
+    if (text != null) n.textContent = text;
     return n;
+  };
+  const day = t => new Date(t).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' });
+  const svg = node('svg', { viewBox: `0 0 ${W} ${H}`, class: 'evo race', role: 'slider', tabindex: 0,
+    'aria-label': T('Évolution du taux de victoire, de 0 à 100 %'), 'aria-valuemin': 0, 'aria-valuemax': dates.length - 1 });
+  for (const v of [0, 50, 100]) {
+    svg.append(node('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), class: 'axis' }),
+      node('text', { x: L - 6, y: y(v) + 4, 'text-anchor': 'end' }, v + '%'));
   }
-  for (const v of [0,25,50,75,100]) {
-    svg.appendChild(node('line',{x1:L,x2:W-R,y1:y(v),y2:y(v),class:'axis'}));
-    svg.appendChild(node('text',{x:L-5,y:y(v)+4,'text-anchor':'end'},v+'%'));
-  }
-  const ticks = tMin===tMax ? [tMin] : [tMin,tMax];
-  ticks.forEach((t,i) => svg.appendChild(node('text',{x:x(t),y:H-10,'text-anchor':ticks.length===1?'middle':i===0?'start':'end'},new Date(t).toLocaleDateString(locale))));
-  const legend = el('div',{style:'display:flex; flex-wrap:wrap; gap:8px 14px; font-size:13px; margin-top:8px;'});
-  series.forEach((s,i) => {
-    if (!s.points.length) return;
-    const color = COLORS[i % COLORS.length];
-    const d = s.points.map((p,j)=>(j?'L':'M')+' '+x(p.date)+' '+y(p.rate)).join(' ');
-    svg.appendChild(node('path',{d,stroke:color,fill:'none','stroke-width':2,pathLength:1}));
-    for (const p of s.points) {
-      const c = node('circle',{cx:x(p.date),cy:y(p.rate),r:2.5,fill:color,class:'pt'});
-      c.appendChild(node('title',{},s.name+' : '+p.rate.toFixed(1)+' % ('+p.wins+'/'+p.played+')'));
-      svg.appendChild(c);
-    }
-    const last=s.points[s.points.length-1];
-    legend.appendChild(el('span',{},el('span',{style:'color:'+color+'; font-weight:bold;'},'● '),s.name+' '+Math.round(last.rate)+' %'));
+  (first === last ? [first] : [first, last]).forEach((t, i, all) => svg.append(
+    node('text', { x: x(t), y: H - 8, 'text-anchor': all.length === 1 ? 'middle' : i ? 'end' : 'start' }, day(t))));
+
+  // Visages d'arrivée : on écarte ceux qui se chevaucheraient.
+  const ends = series.map(s => ({ x: x(s.points.at(-1).date), y: y(s.points.at(-1).rate) }));
+  const order = ends.map((_, i) => i).sort((a, b) => ends[a].y - ends[b].y);
+  order.forEach((i, k) => { if (k) ends[i].y = Math.max(ends[i].y, ends[order[k - 1]].y + FACE - 2); });
+  let floor = H - B + 2;
+  for (const i of [...order].reverse()) { ends[i].y = Math.min(ends[i].y, floor); floor = ends[i].y - FACE + 2; }
+
+  const runners = series.map((s, i) => {
+    const pts = s.points.map(p => [x(p.date), y(p.rate)]);
+    const path = node('path', { d: pts.map((p, j) => (j ? 'L' : 'M') + p.join(' ')).join(' '), stroke: colors[i], pathLength: 1 });
+    const runner = node('g', { class: 'runner' });
+    runner.style.transform = `translate(${ends[i].x}px, ${ends[i].y}px)`;
+    const head = face(s.player, FACE, i === 0 ? 'happy' : null);
+    head.setAttribute('x', -FACE / 2); head.setAttribute('y', -FACE / 2);
+    runner.append(node('circle', { r: FACE / 2 + 2, fill: colors[i] }), head);
+    return { path, runner, pts };
   });
-  return el('div',{},svg,legend);
+  const cursor = node('line', { y1: TOP, y2: H - B, class: 'cursor' });
+  const dots = colors.map(fill => node('circle', { r: 5, fill, class: 'dot' }));
+  svg.append(...runners.map(r => r.path), cursor, ...[...runners].reverse().map(r => r.runner), ...dots);
+
+  const when = el('div', { class: 'race-date', 'aria-hidden': 'true' });
+  const tiles = series.map((s, i) => {
+    const rate = el('b'), tally = el('small');
+    return { rate, tally, box: el('li', { style: `--ink:${colors[i]}` }, face(s.player, 34), el('span', {}, s.name), rate, tally) };
+  });
+  let at = dates.length - 1;
+  const show = index => {
+    at = Math.max(0, Math.min(dates.length - 1, index));
+    const t = dates[at], past = at < dates.length - 1;
+    svg.classList.toggle('scrubbing', past);
+    cursor.setAttribute('x1', x(t)); cursor.setAttribute('x2', x(t));
+    when.textContent = day(t);
+    const spoken = series.map((s, i) => {
+      const p = s.points.findLast(q => q.date <= t);
+      dots[i].style.display = p ? '' : 'none';
+      if (p) { dots[i].setAttribute('cx', x(t)); dots[i].setAttribute('cy', y(p.rate)); }
+      tiles[i].rate.textContent = p ? Math.round(p.rate) + ' %' : '–';
+      tiles[i].tally.textContent = p ? `${p.wins} / ${p.played}` : '';
+      return `${s.name} ${tiles[i].rate.textContent}`;
+    });
+    svg.setAttribute('aria-valuenow', at);
+    svg.setAttribute('aria-valuetext', `${day(t)} : ${spoken.join(', ')}`);
+  };
+  const point = e => {
+    const box = svg.getBoundingClientRect();
+    const px = (e.clientX - box.left) / box.width * W;
+    let best = 0;
+    dates.forEach((t, i) => { if (Math.abs(x(t) - px) < Math.abs(x(dates[best]) - px)) best = i; });
+    if (best !== at) show(best);
+  };
+  svg.addEventListener('pointerdown', point);
+  svg.addEventListener('pointermove', point);
+  svg.addEventListener('pointerleave', () => show(dates.length - 1));
+  svg.addEventListener('keydown', e => {
+    const next = { ArrowLeft: at - 1, ArrowDown: at - 1, ArrowRight: at + 1, ArrowUp: at + 1, Home: 0, End: dates.length - 1 }[e.key];
+    if (next == null) return;
+    e.preventDefault();
+    show(next);
+  });
+  show(at);
+
+  return reveal(el('div', { class: 'card race-card' }, el('h3', {}, T('La course au sommet')),
+    el('small', {}, T('Taux de victoire du top 3. Glisse le doigt sur la courbe pour remonter le temps.')),
+    when, svg, el('ol', { class: 'race-tiles' }, ...tiles.map(t => t.box))), () => {
+    // Le visage et le trait avancent ensemble : mêmes étapes, à la même distance parcourue.
+    const options = { duration: 1700, easing: 'cubic-bezier(.45, 0, .25, 1)' };
+    runners.forEach(({ path, runner, pts }, i) => {
+      let length = 0;
+      const steps = pts.map((p, j) => length += j ? Math.hypot(p[0] - pts[j - 1][0], p[1] - pts[j - 1][1]) : 0);
+      if (!length) { fx.pop(runner.lastElementChild); return; }
+      fx.animate(path, [{ strokeDasharray: 1, strokeDashoffset: 1 }, { strokeDasharray: 1, strokeDashoffset: 0 }], options);
+      fx.animate(runner, [
+        ...pts.map((p, j) => ({ transform: `translate(${p[0]}px, ${p[1]}px)`, offset: steps[j] / length * .97 })),
+        { transform: `translate(${ends[i].x}px, ${ends[i].y}px)`, offset: 1 },
+      ], options);
+    });
+  });
 }
 
 // ---------- History ----------

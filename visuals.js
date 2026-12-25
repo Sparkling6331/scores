@@ -70,6 +70,8 @@ export const cards = () => svg(art());
 export const icon = key => svg(ic(key));
 export const TILES = tileGlyphs.length;
 export const gameTile = index => svg(tile(Math.abs(Math.max(0, index)) % TILES));
+const tileIndex = (game, index) => Math.abs(Number.isInteger(game?.tile) ? game.tile : Math.max(0, index)) % TILES;
+export const gameTint = (game, index) => tileBgs[tileIndex(game, index)];
 export const gameTileFor = (game, index) => gameTile(Number.isInteger(game?.tile) ? game.tile : Math.max(0, index));
 const look = (player, index) => Math.abs((Number.isInteger(player?.avatar) ? player.avatar : Math.max(0, index)) % LOOKS);
 export const LOOKS = colors.length;
