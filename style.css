@@ -359,7 +359,6 @@ table.ranking thead th { padding: 0; }
 .stats .card, .history .card { overflow-x: auto; }
 .stats table.stat th, .stats table.stat td { white-space: nowrap; }
 .stats table.stat tr > :first-child { position: sticky; left: 0; background: var(--card); }
-.h2h-grid { overflow-x: auto; }
 
 .edit-round-btn {
   padding: 2px 8px; min-height: 30px; font-size: 13px;
@@ -403,11 +402,10 @@ input.warn-empty { border-color: var(--warn) !important; outline: 2px solid var(
 @media (prefers-color-scheme: dark) { .entry-warn { background: #3b2800; color: #fbbf24; } }
 
 /* ---------- Evolution chart ---------- */
-.evo { width: 100%; height: 220px; }
+.evo { display: block; width: 100%; height: auto; }
 .evo line.axis { stroke: var(--border); }
 .evo text { fill: var(--muted); font-size: 11px; }
-.evo path { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
-.evo .pt { stroke-width: 1; }
+.evo > path { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---------- Motion ---------- */
 /* Toast */
@@ -656,8 +654,7 @@ input.warn-empty { border-color: var(--warn) !important; outline: 2px solid var(
 @keyframes draw { from { stroke-dashoffset: 1; opacity: 0; } 1% { opacity: 1; } to { stroke-dashoffset: 0; } }
 
 /* Courbes tracées de gauche à droite. */
-.trend[open] polyline, .evo path { animation: trace 1s ease-out backwards; }
-.evo .pt { animation: fadeIn .3s ease-out .8s backwards; }
+.trend[open] polyline { animation: trace 1s ease-out backwards; }
 @keyframes trace { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
 
 /* Chaque onglet a son geste. */
@@ -845,3 +842,89 @@ input.warn-empty { border-color: var(--warn) !important; outline: 2px solid var(
 }
 dialog.overlay:modal { overscroll-behavior: contain; }
 dialog.overlay::backdrop { overflow: hidden; overscroll-behavior: contain; }
+
+/* ---------- Palmarès : podiums par jeu, face-à-face, course (v2.12) ----------
+   .reveal attend son arrivée à l'écran, .seen lance l'animation. */
+.game-podiums { margin: 22px 0; }
+.game-podiums h3 { margin: 0 2px 10px; }
+.game-podiums ul {
+  list-style: none; display: flex; gap: 12px; margin: 0 -14px; padding: 2px 14px 10px;
+  overflow-x: auto; scroll-snap-type: x proximity; scroll-padding: 14px; scrollbar-width: none;
+}
+.game-podiums ul::-webkit-scrollbar { display: none; }
+.game-podium {
+  flex: 0 0 min(74%, 270px); scroll-snap-align: start; display: flex; flex-direction: column; justify-content: space-between;
+  padding: 14px 14px 0; border-radius: 24px; background: var(--tint); color: #103d39; overflow: hidden;
+}
+.only .game-podium { flex-basis: 100%; }
+.game-podium-head { display: flex; align-items: center; gap: 10px; }
+.game-podium-head > div { min-width: 0; }
+.game-podium-head strong { display: block; font-family: var(--display); font-size: 17px; line-height: 1.15; overflow-wrap: anywhere; }
+.game-podium-head small { color: #35544f; font-weight: 600; }
+.game-podium .tile { background: none !important; }
+.game-podium .stage { width: 100%; margin-top: 26px; gap: 5px; }
+.game-podium .stage .who strong { font-size: 13px; }
+.game-podium .stage .block { background: #103d39; color: #fff; border-radius: 12px 12px 0 0; padding: 7px 2px; }
+.game-podium .stage .step-1 .block { height: 82px; background: #103d39; color: var(--lime); }
+.game-podium .stage .step-2 .block { height: 64px; background: #2a5f58; }
+.game-podium .stage .step-3 .block { height: 52px; background: #45756e; }
+.game-podium .stage b { font-size: 21px; }
+.game-podium .stage .block span { margin-top: 2px; font-variant-numeric: tabular-nums; }
+.game-podium .step-1 .crown { width: 30px; height: 23px; margin-left: -15px; top: -15px; }
+
+.duel-picker { display: flex; gap: 4px; margin: 14px calc(-1 * var(--pad)) 4px; padding: 0 var(--pad); overflow-x: auto; scrollbar-width: none; }
+.duel-picker::-webkit-scrollbar { display: none; }
+.duel-picker button {
+  flex: 1 0 64px; max-width: 96px; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 6px 4px;
+  border: 0; background: none; font-size: 13px; font-weight: 600; color: var(--muted); overflow-wrap: anywhere; line-height: 1.15;
+}
+.duel-picker .face { border-radius: 50%; box-shadow: 0 0 0 3px var(--card), 0 0 0 6px transparent; transition: box-shadow .2s; }
+.duel-picker [aria-pressed=true] { color: var(--text); font-weight: 800; }
+.duel-picker [aria-pressed=true] .face { box-shadow: 0 0 0 3px var(--card), 0 0 0 6px var(--ink); }
+.duels { list-style: none; margin: 8px 0 0; padding: 0; }
+.duels li { display: flex; align-items: center; gap: 12px; padding: 9px 0; }
+.duels li > .face { flex: none; }
+.duel { flex: 1; min-width: 0; }
+.duel-name { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; margin-bottom: 5px; overflow-wrap: anywhere; line-height: 1.2; }
+.badge { padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.badge.good { background: var(--good-soft); color: var(--good); }
+.badge.bad { background: var(--bad-soft); color: var(--bad); }
+.duel-line { display: flex; align-items: center; gap: 9px; }
+.duel-line b { min-width: 1.3em; font-family: var(--display); font-size: 18px; font-variant-numeric: tabular-nums; }
+.duel-line b:last-child { text-align: right; }
+.tug { flex: 1; display: flex; gap: 2px; height: 14px; }
+.tug i { flex: 1 1 0; min-width: 4px; border-radius: 3px; }
+.tug i:first-child { border-radius: 7px 3px 3px 7px; }
+.tug i:last-child { border-radius: 3px 7px 7px 3px; }
+.tug i:only-child { border-radius: 7px; }
+.mine { background: var(--me); transform-origin: left; }
+.theirs { background: var(--foe); transform-origin: right; }
+.tie { background: var(--border); }
+.duels li { animation: slideDuel .4s var(--glide) calc(var(--i) * 60ms) backwards; }
+.mine, .theirs { animation: tugIn .65s var(--spring) calc(var(--i) * 60ms + .15s) backwards; }
+.badge { animation: popIn .4s var(--spring) calc(var(--i) * 60ms + .6s) backwards; }
+@keyframes slideDuel { from { opacity: 0; transform: translateY(14px); } }
+@keyframes tugIn { from { transform: scaleX(0); } }
+
+.race { margin-top: 2px; touch-action: pan-y; cursor: crosshair; overflow: visible; -webkit-user-select: none; user-select: none; }
+.race > path { stroke-width: 3; }
+.race .cursor { stroke: var(--muted); stroke-dasharray: 3 4; opacity: 0; }
+.race .dot { stroke: var(--card); stroke-width: 2; opacity: 0; }
+.race .runner { transition: opacity .15s; }
+.scrubbing .cursor, .scrubbing .dot { opacity: 1; }
+.scrubbing .runner { opacity: .25; }
+.race-date { margin-top: 10px; font-family: var(--display); font-weight: 700; font-size: 15px; }
+.race-tiles { list-style: none; display: flex; gap: 8px; margin: 10px 0 0; padding: 0; }
+.race-tiles li {
+  flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 4px;
+  border-radius: 16px; background: var(--card-2); border-bottom: 4px solid var(--ink); text-align: center;
+}
+.race-tiles span { font-size: 13px; font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
+.race-tiles b { margin-top: auto; font-family: var(--display); font-size: 23px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.race-tiles small { color: var(--muted); }
+
+html:not([data-calm]) .reveal:not(.seen) :is(.who, .block, .duels li, .race > path, .runner, .race-tiles li) { opacity: 0; }
+html:not([data-calm]) .reveal:not(.seen) :is(.who, .block, .block > *, .crown, .duels li, .mine, .theirs, .badge) { animation: none; }
+.seen .race-tiles li { animation: popIn .45s var(--spring) 1.35s backwards; }
+.seen .race-tiles li:nth-child(2) { animation-delay: 1.45s; }
+.seen .race-tiles li:nth-child(3) { animation-delay: 1.55s; }

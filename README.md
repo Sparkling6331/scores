@@ -2,6 +2,11 @@
 
 Web app de scores de jeux de société, synchronisée via Google Drive. Stateless côté serveur — un seul fichier JSON dans ton Drive sert de base de données partagée.
 
+## Version 2.12.0
+
+- **Palmarès animé** : un podium par jeu à faire défiler, des face-à-face où chaque joueur tire la barre de son côté (*Proie favorite*, *Bête noire*), et une course au sommet où les visages parcourent leur courbe. Glisser le doigt sur la courbe remonte le temps.
+- Les animations démarrent quand le bloc arrive à l’écran et respectent le réglage **Animations**.
+
 ## Version 2.11.0
 
 - **Titres de soirée & records** : le podium décerne des titres (*Remontada*, *Coup d’éclat*, *Métronome*, *Montagnes russes*) et signale les nouveaux records du jeu (manche et total) avec confettis.
