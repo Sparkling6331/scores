@@ -1,4 +1,7 @@
 export default {
+  "Changer de jeu": "Spiel wechseln",
+  "Les joueurs et les scores sont conservés. Les règles du nouveau jeu s’appliquent.": "Spieler und Punkte bleiben erhalten. Es gelten die Regeln des neuen Spiels.",
+  "Avec les règles de {0}, la partie est déjà terminée.": "Nach den Regeln von {0} ist die Partie bereits beendet.",
   "Base inaccessible": "Datenbank nicht erreichbar",
   "Cette base a été supprimée ou ne t’est plus partagée. Tes parties affichées ici peuvent ne plus être à jour.": "Diese Datenbank wurde gelöscht oder ist nicht mehr mit dir geteilt. Die hier gezeigten Partien sind eventuell nicht mehr aktuell.",
   "Consultation seule": "Nur Ansicht",

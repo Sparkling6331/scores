@@ -1,5 +1,5 @@
 // app.js — main controller for Scores Famille
-const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.12.0';
+const assetVersion = new URL(import.meta.url).searchParams.get('v') || '2.13.0';
 const { T, LANGS, lang, chosen, locale, setLang, translatePage } = await import('./i18n.js?v=' + encodeURIComponent(assetVersion));
 const [drive, stats, ui, fx, { createPanels }, { createGuide }] = await Promise.all([
   import('./drive.js?v=' + encodeURIComponent(assetVersion)),
@@ -11,7 +11,7 @@ const [drive, stats, ui, fx, { createPanels }, { createGuide }] = await Promise.
 ]);
 
 // Application release number (independent of the database revision).
-const APP_VERSION = '2.12.0';
+const APP_VERSION = '2.13.0';
 translatePage(document.body);
 if (lang !== 'fr') {
   document.querySelector('link[rel=manifest]').href = `manifest-${lang}.json`;
@@ -319,7 +319,14 @@ function mergeDbs(local, remote) {
     const winnerIds = a.winnerIds || b.winnerIds;
     // playerIds: take union (in case a device added a player)
     const playerIds = Array.from(new Set([...(a.playerIds || []), ...(b.playerIds || [])]));
-    matches.push({ ...a, ...b, rounds, status, endedAt, winnerIds, playerIds });
+    const mergedMatch = { ...a, ...b, rounds, status, endedAt, winnerIds, playerIds };
+    // Le jeu et sa règle de fin doivent venir de la même version.
+    const source = a.status !== b.status ? (a.status === 'finished' ? a : b)
+      : (a.gameChangedAt || '') > (b.gameChangedAt || '') ? a : b;
+    mergedMatch.gameId = source.gameId;
+    mergedMatch.gameChangedAt = source.gameChangedAt;
+    mergedMatch.endOverride = source.endOverride;
+    matches.push(mergedMatch);
   }
 
   // Locks: take remote (server is source of truth); also drop expired
@@ -1349,10 +1356,7 @@ function renderNewMatch(screen) {
     const c = v.querySelector('#nm-game-config');
     c.innerHTML = '';
     if (!g) return;
-    let endTxt = '';
-    if (g.end.type === 'threshold') endTxt = T('Fin: seuil {0} ({1})', g.end.value, g.scoreDir === 'low' ? T('bas gagne') : T('haut gagne'));
-    else if (g.end.type === 'rounds') endTxt = T('Fin: {0} manches ({1})', g.end.value, g.scoreDir === 'low' ? T('bas gagne') : T('haut gagne'));
-    else endTxt = T('Fin: manuelle ({0})', g.scoreDir === 'low' ? T('bas gagne') : T('haut gagne'));
+    const endTxt = gameRuleLabel(g);
     c.appendChild(el('small', {}, endTxt));
     // For Sushi-style "rounds" allow override per match
     if (g.end.type === 'rounds') {
@@ -1636,6 +1640,55 @@ function describeAward(award, players) {
     summary: `🎢 ${T('Montagnes russes')} · ${who}` };
 }
 
+function gameRuleLabel(g) {
+  let endTxt = '';
+  if (g.end.type === 'threshold') endTxt = T('Fin: seuil {0} ({1})', g.end.value, g.scoreDir === 'low' ? T('bas gagne') : T('haut gagne'));
+  else if (g.end.type === 'rounds') endTxt = T('Fin: {0} manches ({1})', g.end.value, g.scoreDir === 'low' ? T('bas gagne') : T('haut gagne'));
+  else endTxt = T('Fin: manuelle ({0})', g.scoreDir === 'low' ? T('bas gagne') : T('haut gagne'));
+  return endTxt;
+}
+
+function hasActiveEntry(id) {
+  return Object.values(state.db.locks?.[id] || {}).some(lock => new Date(lock.expiresAt).getTime() > Date.now());
+}
+
+async function changeMatchGame(match) {
+  const { id, gameId } = match;
+  const selected = await choose({
+    title: T('Changer de jeu'),
+    text: T('Les joueurs et les scores sont conservés. Les règles du nouveau jeu s’appliquent.'),
+    options: state.db.games.filter(g => g.id !== gameId).map(g => ({
+      value: g.id, label: g.name, detail: gameRuleLabel(g),
+    })),
+  });
+  if (!selected) return;
+
+  // La synchronisation peut remplacer la partie pendant chaque dialogue.
+  const read = () => {
+    const m = state.db && matchById(id);
+    const game = state.db?.games.find(g => g.id === selected);
+    if (!game || m?.status !== 'ongoing' || m.gameId !== gameId || hasActiveEntry(id)) return null;
+    return { m, game };
+  };
+  let current = read();
+  if (!current) return render();
+  if (isFinished({ ...current.m, endOverride: null }, current.game)) {
+    if (!await ask({
+      title: T('Terminer la partie ?'),
+      text: T('Avec les règles de {0}, la partie est déjà terminée.', current.game.name),
+      action: T('Terminer'),
+    })) return;
+    current = read();
+    if (!current) return render();
+  }
+  if (!mayEdit()) return;
+  current.m.gameId = selected;
+  current.m.gameChangedAt = new Date().toISOString();
+  delete current.m.endOverride;
+  scheduleSave();
+  render();
+}
+
 function renderMatch(screen) {
   drive.setPollInterval(5000); // check remote changes every 5 seconds during play
   const m = state.db.matches.find(x => x.id === state.currentMatchId);
@@ -1651,6 +1704,12 @@ function renderMatch(screen) {
   // Meta with editable date
   const metaEl = v.querySelector('#m-meta');
   renderMatchMeta(metaEl, m, players);
+  if (m.status === 'ongoing' && canEdit() && state.db.games.length > 1) {
+    metaEl.after(el('button', {
+      type: 'button', class: 'editable-date edits', disabled: hasActiveEntry(m.id),
+      onclick: () => changeMatchGame(m),
+    }, T('Changer de jeu')));
+  }
 
   v.querySelector('#m-back').replaceChildren(ui.icon('back'));
   v.querySelector('#m-back').onclick = () => { clearLockRefresh(); goto('home'); };

@@ -1,4 +1,7 @@
 export default {
+  "Changer de jeu": "Change game",
+  "Les joueurs et les scores sont conservés. Les règles du nouveau jeu s’appliquent.": "Players and scores are kept. The new game’s rules apply.",
+  "Avec les règles de {0}, la partie est déjà terminée.": "Under the rules of {0}, the match is already over.",
   "Base inaccessible": "Database unavailable",
   "Cette base a été supprimée ou ne t’est plus partagée. Tes parties affichées ici peuvent ne plus être à jour.": "This database was deleted or is no longer shared with you. The matches shown here may be out of date.",
   "Consultation seule": "View only",
