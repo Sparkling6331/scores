@@ -2,6 +2,10 @@
 
 Web app de scores de jeux de société, synchronisée via Google Drive. Stateless côté serveur — un seul fichier JSON dans ton Drive sert de base de données partagée.
 
+## Version 2.13.0
+
+- **Changer de jeu** pendant une partie conserve les joueurs et les manches. Si les nouvelles règles entraînent la fin de la partie, une confirmation est demandée.
+
 ## Version 2.12.0
 
 - **Palmarès animé** : un podium par jeu à faire défiler, des face-à-face où chaque joueur tire la barre de son côté (*Proie favorite*, *Bête noire*), et une course au sommet où les visages parcourent leur courbe. Glisser le doigt sur la courbe remonte le temps.
